@@ -41,9 +41,10 @@
       const prev = api.result().details;
       let touches = +prev.touch || 0, maxFingers = +prev.fingers || 0, mouseTaps = 0;
       const live = new Map();   // pointerId -> [x, y]
+      const fingerIds = new Set();
       const tCount = h('span', { class: 'check' + (touches ? ' ok' : '') }, QFIcon(touches ? 'check' : 'minus'), t('touchCount', { n: touches }));
       const fCount = h('span', { class: 'check' + (maxFingers > 1 ? ' ok' : '') }, QFIcon(maxFingers > 1 ? 'check' : 'minus'), t('touchFingers', { n: maxFingers }));
-      const tMsg = h('p', { class: 'help', style: 'margin:6px 0 0' });
+      const tMsg = h('p', { class: 'help', style: 'margin:6px 0 0', text: navigator.maxTouchPoints > 0 ? '' : t('touchNoScreen') });
       const paint = () => {
         tCount.replaceChildren(QFIcon(touches ? 'check' : 'minus'), t('touchCount', { n: touches })); tCount.classList.toggle('ok', touches > 0);
         fCount.replaceChildren(QFIcon(maxFingers > 1 ? 'check' : 'minus'), t('touchFingers', { n: maxFingers })); fCount.classList.toggle('ok', maxFingers > 1);
@@ -55,14 +56,16 @@
         e.preventDefault();
         try { touch.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
         const p = xy(e); live.set(e.pointerId, p);
+        touches++;
         if (isFinger(e)) {
-          touches++; maxFingers = Math.max(maxFingers, [...live.keys()].length);
+          maxFingers = Math.max(maxFingers, [...live.keys()].filter(id => fingerIds.has(id) || id === e.pointerId).length);
+          fingerIds.add(e.pointerId);
           dot(p[0], p[1], '#1f9d55'); tMsg.textContent = '';
-          api.setResult(null, { touch: String(touches), fingers: String(maxFingers) });
         } else {
           mouseTaps++; dot(p[0], p[1], '#8a94a6');
-          tMsg.textContent = t('touchAsMouse');
+          tMsg.textContent = t(navigator.maxTouchPoints > 0 ? 'touchAsMouse' : 'touchNoScreen');
         }
+        api.setResult(null, { touch: String(touches), fingers: String(maxFingers) });
         paint();
       });
       touch.addEventListener('pointermove', e => {
@@ -73,7 +76,7 @@
         c.beginPath(); c.moveTo(lx, ly); c.lineTo(p[0], p[1]); c.stroke();
         live.set(e.pointerId, p);
       });
-      const end = e => live.delete(e.pointerId);
+      const end = e => { live.delete(e.pointerId); fingerIds.delete(e.pointerId); };
       touch.addEventListener('pointerup', end); touch.addEventListener('pointercancel', end);
       touch.addEventListener('contextmenu', e => e.preventDefault());   // long-press on touch would open a menu
 

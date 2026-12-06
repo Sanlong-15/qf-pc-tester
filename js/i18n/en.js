@@ -71,7 +71,8 @@ const d = {
   screenTouch: 'Touchscreen: touch and drag with your finger in the box below. Try two fingers at once.',
   repTouch: 'Screen touches', repFingers: 'Fingers at once',
   touchCount: 'Touches: {n}', touchFingers: 'Most fingers at once: {n}',
-  touchAsMouse: 'That came in as a mouse click (grey). If you used your finger, Windows treats this touchscreen as a mouse: touch works, but multi-touch may not. Check the touch driver in Device Manager.',
+  touchNoScreen: 'No touchscreen found on this computer. Clicks are drawn in grey. Test the touchpad on the Touchpad page, and mark touch as Not available.',
+  touchAsMouse: 'That came in as a mouse click (grey). If you used your finger, the system treats this touchscreen as a mouse: touch works, but multi-touch may not. Check the touch driver in Device Manager.',
 
   // Speakers
   step_speakers: 'Speakers',
