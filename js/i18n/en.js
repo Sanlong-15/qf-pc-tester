@@ -68,7 +68,10 @@ const d = {
   step_screen: 'Screen',
   screenHelp: 'Opens full screen colors. Look for dead pixels, lines, or uneven light. Click or press Space for the next color, Esc to finish.',
   screenRun: 'Start color test',
-  screenTouch: 'Touchscreen: touch anywhere in the box below if the screen has touch.',
+  screenTouch: 'Touchscreen: touch and drag with your finger in the box below. Try two fingers at once.',
+  repTouch: 'Screen touches', repFingers: 'Fingers at once',
+  touchCount: 'Touches: {n}', touchFingers: 'Most fingers at once: {n}',
+  touchAsMouse: 'That came in as a mouse click (grey). If you used your finger, Windows treats this touchscreen as a mouse: touch works, but multi-touch may not. Check the touch driver in Device Manager.',
 
   // Speakers
   step_speakers: 'Speakers',

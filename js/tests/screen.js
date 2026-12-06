@@ -36,25 +36,53 @@
       document.addEventListener('fullscreenchange', fsChange);
       api.onLeave(() => { close(); document.removeEventListener('fullscreenchange', fsChange); });
 
-      // touch area
-      const touch = h('canvas', { class: 'pad', style: 'height:180px' });
-      let touches = 0;
-      const tCount = h('span', { class: 'check' }, 'Touch: 0');
+      // touch area: draws for finger, pen or mouse; counts finger/pen touches and the most fingers at once.
+      const touch = h('canvas', { class: 'pad', style: 'height:220px' });
+      const prev = api.result().details;
+      let touches = +prev.touch || 0, maxFingers = +prev.fingers || 0, mouseTaps = 0;
+      const live = new Map();   // pointerId -> [x, y]
+      const tCount = h('span', { class: 'check' + (touches ? ' ok' : '') }, QFIcon(touches ? 'check' : 'minus'), t('touchCount', { n: touches }));
+      const fCount = h('span', { class: 'check' + (maxFingers > 1 ? ' ok' : '') }, QFIcon(maxFingers > 1 ? 'check' : 'minus'), t('touchFingers', { n: maxFingers }));
+      const tMsg = h('p', { class: 'help', style: 'margin:6px 0 0' });
+      const paint = () => {
+        tCount.replaceChildren(QFIcon(touches ? 'check' : 'minus'), t('touchCount', { n: touches })); tCount.classList.toggle('ok', touches > 0);
+        fCount.replaceChildren(QFIcon(maxFingers > 1 ? 'check' : 'minus'), t('touchFingers', { n: maxFingers })); fCount.classList.toggle('ok', maxFingers > 1);
+      };
+      const xy = e => { const r = touch.getBoundingClientRect(); return [(e.clientX - r.left) * touch.width / r.width, (e.clientY - r.top) * touch.height / r.height]; };
+      const dot = (x, y, color) => { const c = touch.getContext('2d'); c.fillStyle = color; c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill(); };
+      const isFinger = e => e.pointerType === 'touch' || e.pointerType === 'pen';
       touch.addEventListener('pointerdown', e => {
-        if (e.pointerType !== 'touch') return;
-        touches++; tCount.textContent = 'Touch: ' + touches; tCount.classList.add('ok');
-        const r = touch.getBoundingClientRect();
-        const ctx = touch.getContext('2d');
-        ctx.fillStyle = '#1f9d55';
-        ctx.beginPath(); ctx.arc((e.clientX - r.left) * touch.width / r.width, (e.clientY - r.top) * touch.height / r.height, 8, 0, 7); ctx.fill();
-        api.setResult(null, { touch: String(touches) });
+        e.preventDefault();
+        try { touch.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        const p = xy(e); live.set(e.pointerId, p);
+        if (isFinger(e)) {
+          touches++; maxFingers = Math.max(maxFingers, [...live.keys()].length);
+          dot(p[0], p[1], '#1f9d55'); tMsg.textContent = '';
+          api.setResult(null, { touch: String(touches), fingers: String(maxFingers) });
+        } else {
+          mouseTaps++; dot(p[0], p[1], '#8a94a6');
+          tMsg.textContent = t('touchAsMouse');
+        }
+        paint();
       });
+      touch.addEventListener('pointermove', e => {
+        if (!live.has(e.pointerId)) return;
+        const [lx, ly] = live.get(e.pointerId), p = xy(e);
+        const c = touch.getContext('2d');
+        c.strokeStyle = isFinger(e) ? '#1f9d55' : '#8a94a6'; c.lineWidth = 4; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(lx, ly); c.lineTo(p[0], p[1]); c.stroke();
+        live.set(e.pointerId, p);
+      });
+      const end = e => live.delete(e.pointerId);
+      touch.addEventListener('pointerup', end); touch.addEventListener('pointercancel', end);
+      touch.addEventListener('contextmenu', e => e.preventDefault());   // long-press on touch would open a menu
 
       el.append(
         h('button', { class: 'btn primary big', type: 'button', onclick: run }, t('screenRun')),
         h('p', { class: 'help', style: 'margin-top:18px', text: t('screenTouch') }),
-        h('div', { class: 'checks' }, tCount),
-        touch);
+        h('div', { class: 'checks' }, tCount, fCount),
+        touch, tMsg,
+        h('button', { class: 'btn', type: 'button', style: 'margin-top:8px', onclick: () => touch.getContext('2d').clearRect(0, 0, touch.width, touch.height) }, t('tpClear')));
       requestAnimationFrame(() => { const r = touch.getBoundingClientRect(); touch.width = r.width; touch.height = r.height; });
     }
   });

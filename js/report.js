@@ -6,7 +6,7 @@
     pressed: 'kbPressed', score: 'cpuScore', perThread: 'cpuPerCore', threads: 'cpuThreads', drop: 'coolDrop', maxTemp: 'coolMaxTemp',
     installed: 'memTotal', modules: 'memSlots', tested: 'memTested', errors: 'memErrors', health: 'stoHealth', write: 'stoWrite',
     read: 'stoRead', level: 'batLevel', charging: 'batCharging', cycles: 'batCycles', speed: 'netSpeed', wifi: 'netWifi',
-    avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu'
+    avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu', touch: 'repTouch', fingers: 'repFingers'
   };
 
   /** QR code (SVG, drawn offline) + caption. Returns null if the link cannot be encoded. */
