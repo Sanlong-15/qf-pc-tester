@@ -1,0 +1,215 @@
+/* App shell: state, step navigation, result bar, helpers shared by every test module. */
+(function () {
+  const { t } = window.QFI18n;
+  const qf = window.qf && window.qf.isDesktop ? window.qf : null;
+  const STORE = 'qf.state.v1';
+  const GROUPS = {
+    keyboard: 'grp_input', touchpad: 'grp_input',
+    screen: 'grp_display', speakers: 'grp_display', microphone: 'grp_display', webcam: 'grp_display',
+    cpu: 'grp_perf', cooling: 'grp_perf', gpu: 'grp_perf', memory: 'grp_perf',
+    storage: 'grp_hardware', battery: 'grp_hardware', internet: 'grp_hardware', bluetooth: 'grp_hardware', usb: 'grp_hardware', ports: 'grp_hardware',
+    body: 'grp_inspect'
+  };
+  const ORDER = ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'cooling', 'gpu', 'memory',
+    'storage', 'battery', 'internet', 'bluetooth', 'usb', 'ports', 'body'];
+
+  const steps = [];            // {id, titleKey, kind:'form'|'test'|'report', render, manual}
+  let current = 0;
+  let cleanups = [];
+  let state = load();
+
+  function blank() { return { customer: {}, system: {}, results: {}, startedAt: new Date().toISOString() }; }
+  function load() {
+    try { return Object.assign(blank(), JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) { return blank(); }
+  }
+  function save() { localStorage.setItem(STORE, JSON.stringify(state)); }
+
+  /** h('div', {class:'x', onclick:fn}, child, 'text', [children]) */
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'html') el.innerHTML = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    return el;
+  }
+  const stat = (labelKey, value, id) => h('div', { class: 'stat' }, h('div', { class: 'k', text: t(labelKey) }), h('div', { class: 'v', id, text: value == null ? '—' : value }));
+
+  function getResult(id) { return state.results[id] || { status: 'pending', details: {}, note: '' }; }
+  function setResult(id, patch) {
+    const r = Object.assign({}, getResult(id), patch);
+    if (patch.details) r.details = Object.assign({}, getResult(id).details, patch.details);
+    state.results[id] = r;
+    save();
+    renderNav();
+    const bar = document.querySelector('.result-bar');
+    if (bar && bar.dataset.id === id) bar.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('on', b.dataset.s === r.status));
+  }
+
+  function registerTest(def) { steps.push(Object.assign({ kind: 'test' }, def)); }
+
+  function runCleanups() { cleanups.forEach(fn => { try { fn(); } catch (e) { console.warn(e); } }); cleanups = []; }
+
+  function renderNav() {
+    const nav = document.getElementById('steps');
+    nav.innerHTML = '';
+    const tests = steps.filter(s => s.kind === 'test');
+    const done = tests.filter(s => getResult(s.id).status !== 'pending').length;
+    nav.append(h('div', { class: 'progress-box' },
+      h('div', { class: 'ptxt' }, h('span', { text: t('progressDone', { n: done, total: tests.length }) }),
+        h('b', { text: Math.round((done / Math.max(1, tests.length)) * 100) + '%' })),
+      h('div', { class: 'progress' }, h('i', { style: `width:${(done / Math.max(1, tests.length)) * 100}%` }))));
+    let lastGroup = null;
+    steps.forEach((s, i) => {
+      const g = s.kind === 'test' ? (GROUPS[s.id] || 'grp_hardware') : null;
+      if (g && g !== lastGroup) nav.append(h('div', { class: 'step-group', text: t(g) }));
+      if (s.kind === 'report') nav.append(h('div', { class: 'step-group', text: t('grp_finish') }));
+      lastGroup = g;
+      const r = s.kind === 'test' ? getResult(s.id).status : null;
+      nav.append(h('button', { class: 'step-link' + (i === current ? ' active' : ''), type: 'button', onclick: () => go(i) },
+        h('span', { class: 'step-num', text: s.kind === 'test' ? String(i) : '' }),
+        h('span', { class: 'step-name', text: t(s.titleKey) }),
+        s.kind === 'test' ? h('span', { class: 'dot ' + r, title: t(r) }) : null));
+    });
+  }
+
+  function notesCard(s) {
+    const r = getResult(s.id);
+    return h('div', { class: 'card no-print' },
+      h('label', { class: 'field' }, t('notes'),
+        h('textarea', { placeholder: t('notesPh'), oninput: e => setResult(s.id, { note: e.target.value }) }, r.note || '')));
+  }
+
+  /** Sticky bottom bar: big Pass / Fail / Skip (/ N/A) for tests, plus Back / Next on every page except the report. */
+  function actionBar(s) {
+    const back = h('button', { class: 'btn', type: 'button', disabled: current === 0, onclick: () => go(current - 1) }, QFIcon('arrowLeft'), t('back'));
+    const next = h('button', { class: 'btn primary', type: 'button', onclick: () => go(current + 1) }, t('next'), QFIcon('arrowRight'));
+    if (s.kind !== 'test') return h('div', { class: 'action-bar no-print' }, back, h('span', { class: 'spacer' }), next);
+    const r = getResult(s.id);
+    const opts = ['pass', 'fail', 'skip'].concat(s.allowNA ? ['na'] : []);
+    const icons = { pass: 'check', fail: 'x', skip: 'skip', na: 'minus' };
+    return h('div', { class: 'action-bar no-print' },
+      back,
+      h('span', { class: 'spacer' }),
+      h('div', { class: 'result-bar', 'data-id': s.id },
+        h('span', { class: 'q', text: t('markResult') }),
+        opts.map(o => h('button', { class: 'rbtn xl ' + o + (r.status === o ? ' on' : ''), 'data-s': o, type: 'button',
+          onclick: () => setResult(s.id, { status: o }) }, QFIcon(icons[o]), t(o)))),
+      h('span', { class: 'spacer' }),
+      next);
+  }
+
+  function go(i) {
+    runCleanups();
+    current = Math.max(0, Math.min(steps.length - 1, i));
+    const s = steps[current];
+    const main = document.getElementById('main');
+    main.innerHTML = '';
+    renderNav();
+    const body = h('div');
+    const api = {
+      h, t, qf, stat, state, save,
+      result: () => getResult(s.id),
+      setResult: (status, details) => setResult(s.id, Object.assign({}, status ? { status } : {}, details ? { details } : {})),
+      onLeave: fn => cleanups.push(fn),
+      next: () => go(current + 1),
+      rerender: () => go(current)
+    };
+    if (s.kind === 'test') {
+      main.append(h('h1', { text: t(s.titleKey) }));
+      if (s.helpKey) main.append(h('p', { class: 'help', text: t(s.helpKey, s.helpVars ? s.helpVars() : null) }));
+      main.append(h('div', { class: 'card' }, body), notesCard(s));
+    } else {
+      main.append(body);
+    }
+    s.render(body, api);
+    if (s.kind !== 'report') main.append(actionBar(s));
+    window.scrollTo(0, 0);
+  }
+
+  // Shop details (typed once in Settings, shown on every report)
+  const SHOP_FIELDS = ['name', 'address', 'phone', 'social', 'warranty'];
+  function shopInfo() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem('qf.shopInfo') || '{}') || {}; } catch (e) { s = {}; }
+    if (!s.name && localStorage.getItem('qf.shop')) s.name = localStorage.getItem('qf.shop');   // old shop-name box
+    return s;
+  }
+  function openSettings() {
+    const dlg = document.getElementById('settingsDlg');
+    const cur = shopInfo();
+    const inputs = {};
+    const field = k => {
+      const opts = { value: cur[k] || '', placeholder: t('shop_' + k + 'Ph') };
+      inputs[k] = k === 'warranty' ? h('textarea', Object.assign({ rows: 3 }, opts)) : h('input', Object.assign({ type: 'text' }, opts));
+      if (k === 'warranty') inputs[k].value = cur[k] || '';
+      return h('label', { class: 'field' + (k === 'warranty' || k === 'address' ? ' wide' : '') }, t('shop_' + k), inputs[k]);
+    };
+    const close = () => dlg.close();
+    dlg.replaceChildren(h('form', { method: 'dialog', onsubmit: e => {
+      e.preventDefault();
+      const out = {};
+      SHOP_FIELDS.forEach(k => { const v = inputs[k].value.trim(); if (v) out[k] = v; });
+      localStorage.setItem('qf.shopInfo', JSON.stringify(out));
+      localStorage.removeItem('qf.shop');
+      close(); go(current);
+    } },
+      h('h2', { text: t('settingsTitle') }),
+      h('p', { class: 'help', text: t('settingsHelp') }),
+      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)),
+      h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:14px' },
+        h('button', { class: 'btn', type: 'button', onclick: close }, t('cancel')),
+        h('button', { class: 'btn primary', type: 'submit' }, QFIcon('check'), t('save')))));
+    dlg.showModal();
+    inputs.name.focus();
+  }
+
+  function boot() {
+    // report is always last
+    // form first, tests in group order, report last
+    const rank = s => (s.kind === 'form' ? -1 : s.kind === 'report' ? 999 : (ORDER.indexOf(s.id) + 1 || 500));
+    steps.sort((a, b) => rank(a) - rank(b));
+    const badge = document.getElementById('modeBadge');
+    const paintChrome = () => {
+      badge.textContent = t(qf ? 'modeDesktop' : 'modeBrowser');
+      badge.className = 'badge' + (qf ? '' : ' browser');
+      QFIcon.set(document.getElementById('langBtn'), 'globe', t('lang'));
+      QFIcon.set(document.getElementById('newBtn'), 'plus', t('newCustomer'));
+      const sb = document.getElementById('setBtn');
+      sb.replaceChildren(QFIcon('settings')); sb.title = t('settingsTitle'); sb.setAttribute('aria-label', t('settingsTitle'));
+      QFI18n.apply();
+    };
+    const themeBtn = document.getElementById('themeBtn');
+    const applyTheme = th => {
+      document.documentElement.dataset.theme = th;
+      localStorage.setItem('qf.theme', th);
+      themeBtn.replaceChildren(QFIcon(th === 'dark' ? 'sun' : 'moon'));
+      themeBtn.title = t(th === 'dark' ? 'themeLight' : 'themeDark');
+    };
+    applyTheme(localStorage.getItem('qf.theme') === 'dark' ? 'dark' : 'light');
+    themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    document.getElementById('setBtn').onclick = openSettings;
+    document.getElementById('langBtn').onclick = () => QFI18n.setLang(QFI18n.getLang() === 'en' ? 'km' : 'en');
+    document.getElementById('newBtn').onclick = () => {
+      if (!confirm(t('newCustomerConfirm'))) return;
+      runCleanups(); state = blank(); save(); window.QFApp.state = state; go(0);
+    };
+    window.addEventListener('langchange', () => { paintChrome(); go(current); });
+    paintChrome();
+    go(0);
+  }
+
+  window.QFApp = {
+    h, registerTest, boot, qf, steps,
+    get state() { return state; }, set state(v) { state = v; },
+    getResult, shopInfo, openSettings,
+    registerForm: def => steps.push(Object.assign({ kind: 'form' }, def)),
+    registerReport: def => steps.push(Object.assign({ kind: 'report' }, def)),
+    sleep: ms => new Promise(r => setTimeout(r, ms))
+  };
+})();

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QF PC Tester</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem('qf.theme') === 'dark' ? 'dark' : 'light';</script>
+<link rel="icon" href="img/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header class="topbar no-print">
+  <div class="brand">
+    <img class="logo-img" src="img/logo.png" alt="QF">
+    <div>
+      <div class="brand-name" data-i18n="appName">QF PC Tester</div>
+      <div class="brand-sub" data-i18n="tagline"></div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span id="modeBadge" class="badge"></span>
+    <button id="setBtn" class="btn ghost icon" type="button"></button>
+    <button id="themeBtn" class="btn ghost icon" type="button"></button>
+    <button id="langBtn" class="btn ghost" type="button"></button>
+    <button id="newBtn" class="btn ghost" type="button"></button>
+  </div>
+</header>
+<div class="layout">
+  <nav id="steps" class="steps no-print" aria-label="Test steps"></nav>
+  <main id="main" class="main"></main>
+</div>
+<dialog id="settingsDlg" class="dlg no-print"></dialog>
+
+<script src="js/i18n/en.js"></script>
+<script src="js/i18n/km.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/app.js"></script>
+<script src="js/tests/start.js"></script>
+<script src="js/tests/keyboard.js"></script>
+<script src="js/tests/screen.js"></script>
+<script src="js/tests/speakers.js"></script>
+<script src="js/tests/microphone.js"></script>
+<script src="js/tests/webcam.js"></script>
+<script src="js/tests/touchpad.js"></script>
+<script src="js/tests/cpu.js"></script>
+<script src="js/tests/cooling.js"></script>
+<script src="js/tests/gpu.js"></script>
+<script src="js/tests/memory.js"></script>
+<script src="js/tests/storage.js"></script>
+<script src="js/tests/battery.js"></script>
+<script src="js/tests/internet.js"></script>
+<script src="js/tests/bluetooth.js"></script>
+<script src="js/tests/usb.js"></script>
+<script src="js/tests/ports.js"></script>
+<script src="js/tests/body.js"></script>
+<script src="js/report.js"></script>
+<script>QFApp.boot();</script>
+</body>
+</html>
