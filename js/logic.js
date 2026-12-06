@@ -42,6 +42,14 @@
     return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 150 ? v : null;
   }
 
+  /** Compare versions like '1.4.0' / 'v1.10.2'. Returns >0 if a is newer than b. */
+  function compareVersions(a, b) {
+    const p = v => String(v || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const x = p(a), y = p(b);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+    return 0;
+  }
+
   function formatBytes(n) {
     if (n == null || !Number.isFinite(n)) return '—';
     const gb = n / 1024 ** 3;
@@ -49,5 +57,5 @@
     return Math.round(n / 1024 ** 2) + ' MB';
   }
 
-  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes };
+  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions };
 });

@@ -13,6 +13,8 @@
   const ORDER = ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'cooling', 'gpu', 'memory',
     'storage', 'battery', 'internet', 'bluetooth', 'usb', 'ports', 'body'];
 
+  // Quick check: only these tests are shown, counted and reported.
+  const QUICK = ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'battery', 'internet', 'ports'];
   const steps = [];            // {id, titleKey, kind:'form'|'test'|'report', render, manual}
   let current = 0;
   let cleanups = [];
@@ -51,6 +53,10 @@
     if (bar && bar.dataset.id === id) bar.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('on', b.dataset.s === r.status));
   }
 
+  const isQuick = () => state.mode === 'quick';
+  /** Steps shown in the current mode (form, tests, report). */
+  const vis = () => steps.filter(s => s.kind !== 'test' || !isQuick() || QUICK.includes(s.id));
+
   function registerTest(def) { steps.push(Object.assign({ kind: 'test' }, def)); }
 
   function runCleanups() { cleanups.forEach(fn => { try { fn(); } catch (e) { console.warn(e); } }); cleanups = []; }
@@ -58,14 +64,15 @@
   function renderNav() {
     const nav = document.getElementById('steps');
     nav.innerHTML = '';
-    const tests = steps.filter(s => s.kind === 'test');
+    const list = vis();
+    const tests = list.filter(s => s.kind === 'test');
     const done = tests.filter(s => getResult(s.id).status !== 'pending').length;
     nav.append(h('div', { class: 'progress-box' },
       h('div', { class: 'ptxt' }, h('span', { text: t('progressDone', { n: done, total: tests.length }) }),
         h('b', { text: Math.round((done / Math.max(1, tests.length)) * 100) + '%' })),
       h('div', { class: 'progress' }, h('i', { style: `width:${(done / Math.max(1, tests.length)) * 100}%` }))));
     let lastGroup = null;
-    steps.forEach((s, i) => {
+    list.forEach((s, i) => {
       const g = s.kind === 'test' ? (GROUPS[s.id] || 'grp_hardware') : null;
       if (g && g !== lastGroup) nav.append(h('div', { class: 'step-group', text: t(g) }));
       if (s.kind === 'report') nav.append(h('div', { class: 'step-group', text: t('grp_finish') }));
@@ -106,8 +113,9 @@
 
   function go(i) {
     runCleanups();
-    current = Math.max(0, Math.min(steps.length - 1, i));
-    const s = steps[current];
+    const list = vis();
+    current = Math.max(0, Math.min(list.length - 1, i));
+    const s = list[current];
     const main = document.getElementById('main');
     main.innerHTML = '';
     renderNav();
@@ -133,7 +141,7 @@
   }
 
   // Shop details (typed once in Settings, shown on every report)
-  const SHOP_FIELDS = ['name', 'address', 'phone', 'social', 'warranty'];
+  const SHOP_FIELDS = ['name', 'address', 'phone', 'social', 'qr', 'warranty'];
   function shopInfo() {
     let s = {};
     try { s = JSON.parse(localStorage.getItem('qf.shopInfo') || '{}') || {}; } catch (e) { s = {}; }
@@ -148,20 +156,23 @@
       const opts = { value: cur[k] || '', placeholder: t('shop_' + k + 'Ph') };
       inputs[k] = k === 'warranty' ? h('textarea', Object.assign({ rows: 3 }, opts)) : h('input', Object.assign({ type: 'text' }, opts));
       if (k === 'warranty') inputs[k].value = cur[k] || '';
-      return h('label', { class: 'field' + (k === 'warranty' || k === 'address' ? ' wide' : '') }, t('shop_' + k), inputs[k]);
+      if (k === 'qr') inputs[k].type = 'url';
+      return h('label', { class: 'field' + (k === 'warranty' || k === 'address' || k === 'qr' ? ' wide' : '') }, t('shop_' + k), inputs[k]);
     };
     const close = () => dlg.close();
-    dlg.replaceChildren(h('form', { method: 'dialog', onsubmit: e => {
+    const qrErr = h('div', { class: 'err-text' });
+    dlg.replaceChildren(h('form', { method: 'dialog', novalidate: true, onsubmit: e => {
       e.preventDefault();
       const out = {};
       SHOP_FIELDS.forEach(k => { const v = inputs[k].value.trim(); if (v) out[k] = v; });
+      if (out.qr && !/^https?:\/\/\S+$/i.test(out.qr)) { qrErr.textContent = t('qrBad'); inputs.qr.focus(); return; }
       localStorage.setItem('qf.shopInfo', JSON.stringify(out));
       localStorage.removeItem('qf.shop');
       close(); go(current);
     } },
       h('h2', { text: t('settingsTitle') }),
       h('p', { class: 'help', text: t('settingsHelp') }),
-      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)),
+      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), qrErr,
       h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:14px' },
         h('button', { class: 'btn', type: 'button', onclick: close }, t('cancel')),
         h('button', { class: 'btn primary', type: 'submit' }, QFIcon('check'), t('save')))));
@@ -183,6 +194,7 @@
       const sb = document.getElementById('setBtn');
       sb.replaceChildren(QFIcon('settings')); sb.title = t('settingsTitle'); sb.setAttribute('aria-label', t('settingsTitle'));
       QFI18n.apply();
+      paintUpdate();
     };
     const themeBtn = document.getElementById('themeBtn');
     const applyTheme = th => {
@@ -202,12 +214,39 @@
     window.addEventListener('langchange', () => { paintChrome(); go(current); });
     paintChrome();
     go(0);
+    checkForUpdate();
+  }
+
+  let update = null;
+  function paintUpdate() {
+    const box = document.getElementById('updateNote');
+    if (!update || !box) return;
+    box.replaceChildren(QFIcon('download'), h('span', { text: t('updateAvail', { v: update.ver }) }),
+      h('a', { class: 'btn primary', href: update.url, target: '_blank', rel: 'noopener' }, t('updateGet')));
+    box.hidden = false;
+  }
+  /** Desktop only: if GitHub has a newer release, show a small notice with a Download button. Silent on any failure. */
+  async function checkForUpdate() {
+    if (!qf || !qf.appVersion) return;
+    try {
+      const mine = await qf.appVersion();
+      const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch('https://api.github.com/repos/Sanlong-15/qf-pc-tester/releases/latest', { signal: ctrl.signal, headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) return;
+      const rel = await res.json();
+      if (!rel || !rel.tag_name || window.QFLogic.compareVersions(rel.tag_name, mine) <= 0) return;
+      const url = /^https:\/\/github\.com\//.test(rel.html_url || '') ? rel.html_url : 'https://github.com/Sanlong-15/qf-pc-tester/releases/latest';
+      update = { ver: String(rel.tag_name).replace(/^v/i, ''), url };
+      paintUpdate();
+    } catch (e) { /* offline or rate-limited: say nothing */ }
   }
 
   window.QFApp = {
     h, registerTest, boot, qf, steps,
     get state() { return state; }, set state(v) { state = v; },
-    getResult, shopInfo, openSettings,
+    getResult, shopInfo, openSettings, isQuick, QUICK,
+    visibleTests: () => vis().filter(s => s.kind === 'test'),
+    setMode: m => { state.mode = m === 'quick' ? 'quick' : 'full'; save(); go(0); },
     registerForm: def => steps.push(Object.assign({ kind: 'form' }, def)),
     registerReport: def => steps.push(Object.assign({ kind: 'report' }, def)),
     sleep: ms => new Promise(r => setTimeout(r, ms))

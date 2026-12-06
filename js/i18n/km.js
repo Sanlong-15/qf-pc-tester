@@ -196,6 +196,9 @@ const d = {
 
   step_report: 'របាយការណ៍',
   reportTitle: 'របាយការណ៍តេស្តកុំព្យូទ័រ',
+  reportTitleQuick: 'ការពិនិត្យកុំព្យូទ័ររហ័ស',
+  modeLabel: 'របៀបតេស្ត', modeFull: 'ពិនិត្យពេញលេញ', modeFullSub: 'តេស្តទាំង {n} · ប្រហែល ២០ នាទី',
+  modeQuick: 'ពិនិត្យរហ័ស', modeQuickSub: 'តេស្តសំខាន់ៗ {n} · ប្រហែល ៥ នាទី',
   print: 'បោះពុម្ព / រក្សាទុក PDF',
   printOnly: 'បោះពុម្ព',
   overall: 'លទ្ធផលរួម',
@@ -213,8 +216,11 @@ const d = {
   shop_social: 'Facebook / Telegram', shop_socialPh: 'ឧ. fb.com/qfrepair · @qfrepair',
   shop_warranty: 'លក្ខខណ្ឌធានា', shop_warrantyPh: 'ឧ. ធានា ៣០ ថ្ងៃលើគ្រឿងដែលបានជួសជុល។ សូមរក្សាទុករបាយការណ៍នេះ។',
   warrantyTitle: 'ការធានា',
+  shop_qr: 'តំណ QR (បោះពុម្ពជាកូដ QR)', shop_qrPh: 'https://facebook.com/yourshop',
+  qrBad: 'តំណ QR ត្រូវចាប់ផ្តើមដោយ http:// ឬ https://', qrCaption: 'ស្កេនដើម្បីទាក់ទងយើង',
   setShopHint: 'បញ្ចូលឈ្មោះហាង អាសយដ្ឋាន និងការធានា នៅក្នុងការកំណត់ (ប៊ូតុងស្ពឺ ខាងស្តាំលើ)។',
   cancel: 'បោះបង់', save: 'រក្សាទុក',
+  updateAvail: 'មានកំណែ {v} ថ្មី', updateGet: 'ទាញយក',
   savePdf: 'រក្សាទុក PDF', savedTo: 'បានរក្សាទុក៖ {file}', showInFolder: 'បង្ហាញក្នុងថត', openFile: 'បើក',
   historyTitle: 'របាយការណ៍ដែលបានរក្សាទុក', historyNone: 'មិនទាន់មានរបាយការណ៍ទេ។', saveFailed: 'មិនអាចរក្សាទុក PDF បានទេ៖ {err}',
   reportFooter: 'តេស្តដោយ QF PC Tester។ លទ្ធផលបង្ហាញពីស្ថានភាពនៅពេលតេស្ត។'

@@ -215,6 +215,9 @@ const d = {
 
   step_report: 'Report',
   reportTitle: 'Computer Test Report',
+  reportTitleQuick: 'Computer Quick Check',
+  modeLabel: 'Test mode', modeFull: 'Full check', modeFullSub: 'All {n} tests · about 20 min',
+  modeQuick: 'Quick check', modeQuickSub: '{n} key tests · about 5 min',
   print: 'Print / Save PDF',
   printOnly: 'Print',
   overall: 'Overall result',
@@ -232,8 +235,11 @@ const d = {
   shop_social: 'Facebook / Telegram', shop_socialPh: 'e.g. fb.com/qfrepair · @qfrepair',
   shop_warranty: 'Warranty text', shop_warrantyPh: 'e.g. 30-day warranty on repaired parts. Keep this report.',
   warrantyTitle: 'Warranty',
+  shop_qr: 'QR link (printed as a QR code)', shop_qrPh: 'https://facebook.com/yourshop',
+  qrBad: 'The QR link must start with http:// or https://', qrCaption: 'Scan to contact us',
   setShopHint: 'Add your shop name, address and warranty in Settings (gear button, top right).',
   cancel: 'Cancel', save: 'Save',
+  updateAvail: 'Version {v} is available', updateGet: 'Download',
   savePdf: 'Save PDF', savedTo: 'Saved: {file}', showInFolder: 'Show in folder', openFile: 'Open',
   historyTitle: 'Saved reports', historyNone: 'No saved reports yet.', saveFailed: 'Could not save the PDF: {err}',
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'

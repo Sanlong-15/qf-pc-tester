@@ -9,22 +9,35 @@
     avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu'
   };
 
+  /** QR code (SVG, drawn offline) + caption. Returns null if the link cannot be encoded. */
+  function qrBox(link) {
+    try {
+      qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+      const q = qrcode(0, 'M'); q.addData(link); q.make();
+      const box = QFApp.h('div', { class: 'qr' });
+      box.innerHTML = q.createSvgTag({ cellSize: 3, margin: 6, scalable: true });
+      box.append(QFApp.h('div', { class: 'qr-cap', text: QFI18n.t('qrCaption') }));
+      return box;
+    } catch (e) { console.warn('qr', e); return null; }
+  }
+
   QFApp.registerReport({
     id: 'report', titleKey: 'step_report',
     render(el, api) {
       const { t, state } = api;
-      const tests = QFApp.steps.filter(s => s.kind === 'test');
+      const tests = QFApp.visibleTests();
       const results = {};
       tests.forEach(s => { results[s.id] = QFApp.getResult(s.id); });
       const verdict = L.overallVerdict(results);
       const c = state.customer, sys = state.system || {};
-      const label = k => {
-        const key = DETAIL_LABELS[k];
+      const PER_TEST = { battery: { health: 'batHealth' } };   // same detail name, different meaning
+      const label = (k, id) => {
+        const key = (PER_TEST[id] || {})[k] || DETAIL_LABELS[k];
         if (!key) return k;
         return key === 'kbPressed' ? t('step_keyboard') : t(key);
       };
-      const detailText = r => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v)
-        .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k)}: ${v}`)).join(' · ');
+      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v)
+        .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k, id)}: ${v}`)).join(' · ');
 
       const info = QFApp.shopInfo();
       const contact = [info.address, info.phone, info.social].filter(Boolean).join('  ·  ');
@@ -69,7 +82,7 @@
             h('div', { class: 'rbrand' }, h('img', { class: 'rlogo', src: 'img/logo.png', alt: '' }), h('div', {},
               info.name ? h('div', { class: 'shop', text: info.name }) : null,
               contact ? h('div', { class: 'contact', text: contact }) : null,
-              h('h1', { text: t('reportTitle') }))),
+              h('h1', { text: t(QFApp.isQuick() ? 'reportTitleQuick' : 'reportTitle') }))),
             h('div', { style: 'text-align:right;font-size:13px' },
               h('div', {}, `${t('date')}: ${new Date().toLocaleString(QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB')}`),
               c.ticket ? h('div', {}, `${t('ticket')}: ${c.ticket}`) : null)),
@@ -89,11 +102,12 @@
               return h('tr', {},
                 h('td', { text: t(s.titleKey) }),
                 h('td', {}, h('span', { class: 'chip ' + r.status, text: t(r.status) })),
-                h('td', { text: detailText(r) }),
+                h('td', { text: detailText(r, s.id) }),
                 h('td', { text: r.note || '' }));
             })),
           info.warranty ? h('div', { class: 'warranty' }, h('strong', { text: t('warrantyTitle') + ': ' }), info.warranty) : null,
-          h('div', { class: 'sigs' }, h('div', { class: 'sig', text: t('sigTech') }), h('div', { class: 'sig', text: t('sigCustomer') })),
+          h('div', { class: 'sigs' + (info.qr ? ' with-qr' : '') }, h('div', { class: 'sig', text: t('sigTech') }), h('div', { class: 'sig', text: t('sigCustomer') }),
+            info.qr ? qrBox(info.qr) : null),
           h('div', { class: 'foot', text: t('reportFooter') })),
         qf && qf.listReports ? history : null].filter(Boolean));
       if (qf && qf.listReports) loadHistory();
