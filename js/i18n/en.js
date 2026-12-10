@@ -246,6 +246,24 @@ const d = {
   updateAvail: 'Version {v} is available', updateGet: 'Download',
   savePdf: 'Save PDF', savedTo: 'Saved: {file}', showInFolder: 'Show in folder', openFile: 'Open',
   historyTitle: 'Saved reports', historyNone: 'No saved reports yet.', saveFailed: 'Could not save the PDF: {err}',
+  // 1.5.0
+  warn: 'Warning',
+  passWarn: 'Passed with warnings',
+  reportTitleFor: 'Test Report: {type}',
+  presetLabel: 'What was repaired?',
+  presetTests: '{n} tests',
+  preset_full: 'Full service', preset_quick: 'Quick check', preset_screen: 'Screen replaced',
+  preset_keyboard: 'Keyboard replaced', preset_battery: 'Battery replaced', preset_charging: 'Charging port fix',
+  preset_upgrade: 'SSD / RAM upgrade', preset_windows: 'Windows reinstall', preset_water: 'Water damage',
+  kbdHelp: 'Shortcuts: <kbd>P</kbd> Pass · <kbd>W</kbd> Warning · <kbd>F</kbd> Fail · <kbd>S</kbd> Skip · <kbd>N</kbd> Not available · <kbd>Enter</kbd> Next · <kbd>Alt</kbd>+<kbd>←</kbd> Back',
+  screenAuto: 'Auto cycle (every 2 s)',
+  usbTitle: 'USB stick mode',
+  usbHelp: 'When on, reports and shop details are saved next to the app (for example on your USB stick), not on this computer.',
+  usbMode_auto: 'Automatic', usbMode_on: 'On', usbMode_off: 'Off',
+  usbDetected: 'Running from a USB stick',
+  usbNotDetected: 'Running from this computer',
+  usbFolder: 'Reports folder: {dir}',
+  usbSaveFailed: 'Could not save to the USB stick: {err}',
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;

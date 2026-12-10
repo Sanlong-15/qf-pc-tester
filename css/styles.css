@@ -3,6 +3,7 @@
   --accent:#1640b0; --accent-hover:#123592; --accent-ink:#fff; --accent-soft:#e7ecfa;
   --pass:#1f9d55; --pass-soft:#e3f5ea; --fail:#d0342c; --fail-soft:#fbe6e4;
   --skip:#8a6d00; --skip-soft:#fbf2d4; --na:#6b7280; --na-soft:#eef0f3;
+  --warn:#c2570c; --warn-soft:#ffedd5;
   --shadow:0 1px 2px rgba(0,0,0,.05);
   --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Khmer","Khmer OS","Khmer UI","Khmer Sangam MN","Leelawadee UI",sans-serif;
 }
@@ -11,6 +12,7 @@
   --accent:#7d9bff; --accent-hover:#9bb3ff; --accent-ink:#0b0d12; --accent-soft:#1c2645;
   --pass:#43c47a; --pass-soft:#16301f; --fail:#ff6b61; --fail-soft:#3a1a18;
   --skip:#e7c14a; --skip-soft:#352d12; --na:#9aa3b2; --na-soft:#22262e; --shadow:none;
+  --warn:#fb923c; --warn-soft:#3a2312;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -102,7 +104,7 @@ textarea{min-height:64px;resize:vertical}
 .stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .stat .k{font-size:12px;color:var(--muted)}
 .stat .v{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
-.warn{background:var(--skip-soft);color:var(--skip);border-radius:8px;padding:8px 12px;margin:8px 0}
+div.warn:not(.sbox):not(.verdict){background:var(--skip-soft);color:var(--skip);border-radius:8px;padding:8px 12px;margin:8px 0}
 .err{background:var(--fail-soft);color:var(--fail);border-radius:8px;padding:8px 12px;margin:8px 0}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px}
 .kv dt{color:var(--muted)} .kv dd{margin:0}
@@ -157,7 +159,7 @@ canvas.chart{width:100%;height:160px;background:var(--bg);border:1px solid var(-
 .report th{background:#f2f3f5}
 .report .results th:nth-child(1){width:20%} .report .results th:nth-child(2){width:15%} .report .results th:nth-child(4){width:22%}
 .report .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.report .summary{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:0 0 12px}
+.report .summary{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:0 0 12px}
 .report .sbox{border-radius:8px;padding:6px 10px;text-align:center}
 .report .sbox .n{font-size:22px;font-weight:700;line-height:1.1}
 .report .sbox .l{font-size:12px}
@@ -230,3 +232,16 @@ canvas.chart{width:100%;height:160px;background:var(--bg);border:1px solid var(-
   .report .qr svg{width:72px;height:72px}
   .report .qr-cap{font-size:8px}
 }
+
+/* 1.5.0: Warning result, presets, shortcut hints */
+.dot.warn{background:var(--warn)}
+.rbtn.warn.on{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.report .chip.warn,.report .sbox.warn,.report .verdict.warn{background:#ffedd5;color:#9a3412}
+.rbtn kbd{font:600 11px/1 var(--font);margin-left:6px;padding:2px 5px;border:1px solid currentColor;border-radius:4px;opacity:.55}
+.preset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:0 0 16px;max-width:820px}
+.preset-grid .mode-btn{padding:10px 14px}
+.kbd-help{font-size:12px;color:var(--muted);margin:-8px 0 14px}
+.kbd-help kbd{font:600 11px/1 var(--font);padding:2px 5px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+.dlg{max-height:calc(100vh - 40px);overflow:auto;padding-bottom:0}
+.dlg-foot{position:sticky;bottom:0;justify-content:flex-end;margin-top:14px;padding:12px 0 18px;background:var(--panel);border-top:1px solid var(--line)}

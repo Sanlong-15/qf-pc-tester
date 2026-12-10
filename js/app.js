@@ -13,8 +13,11 @@
   const ORDER = ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'cooling', 'gpu', 'memory',
     'storage', 'battery', 'internet', 'bluetooth', 'usb', 'ports', 'body'];
 
-  // Quick check: only these tests are shown, counted and reported.
-  const QUICK = ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'battery', 'internet', 'ports'];
+  const L = window.QFLogic;
+  // Repair-type presets (logic.js): which tests are shown, counted and reported.
+  const PRESETS = L.PRESETS;
+  const PRESET_ORDER = ['full', 'quick', 'screen', 'keyboard', 'battery', 'charging', 'upgrade', 'windows', 'water'];
+  const QUICK = PRESETS.quick;
   const steps = [];            // {id, titleKey, kind:'form'|'test'|'report', render, manual}
   let current = 0;
   let cleanups = [];
@@ -43,9 +46,17 @@
   const stat = (labelKey, value, id) => h('div', { class: 'stat' }, h('div', { class: 'k', text: t(labelKey) }), h('div', { class: 'v', id, text: value == null ? '—' : value }));
 
   function getResult(id) { return state.results[id] || { status: 'pending', details: {}, note: '' }; }
+  /** patch.manual = chosen by the technician: never overwritten by a test or a rule afterwards. */
   function setResult(id, patch) {
-    const r = Object.assign({}, getResult(id), patch);
-    if (patch.details) r.details = Object.assign({}, getResult(id).details, patch.details);
+    const old = getResult(id);
+    const r = Object.assign({}, old, patch);
+    if (patch.details) r.details = Object.assign({}, old.details, patch.details);
+    if (patch.manual) r.manual = true;
+    else if (old.manual) r.status = old.status;
+    else {
+      const auto = L.judge(id, r.details, { touchScreen: navigator.maxTouchPoints > 0 });
+      if (auto) r.status = L.worst(patch.status || null, auto);
+    }
     state.results[id] = r;
     save();
     renderNav();
@@ -53,9 +64,11 @@
     if (bar && bar.dataset.id === id) bar.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('on', b.dataset.s === r.status));
   }
 
-  const isQuick = () => state.mode === 'quick';
-  /** Steps shown in the current mode (form, tests, report). */
-  const vis = () => steps.filter(s => s.kind !== 'test' || !isQuick() || QUICK.includes(s.id));
+  const preset = () => L.presetOf(state);
+  const isQuick = () => preset() === 'quick';
+  const inPreset = (id, p = preset()) => !PRESETS[p] || PRESETS[p].includes(id);
+  /** Steps shown for the chosen repair type (form, tests, report). */
+  const vis = () => steps.filter(s => s.kind !== 'test' || inPreset(s.id));
 
   function registerTest(def) { steps.push(Object.assign({ kind: 'test' }, def)); }
 
@@ -98,17 +111,36 @@
     const next = h('button', { class: 'btn primary', type: 'button', onclick: () => go(current + 1) }, t('next'), QFIcon('arrowRight'));
     if (s.kind !== 'test') return h('div', { class: 'action-bar no-print' }, back, h('span', { class: 'spacer' }), next);
     const r = getResult(s.id);
-    const opts = ['pass', 'fail', 'skip'].concat(s.allowNA ? ['na'] : []);
-    const icons = { pass: 'check', fail: 'x', skip: 'skip', na: 'minus' };
+    const opts = ['pass', 'warn', 'fail', 'skip'].concat(s.allowNA ? ['na'] : []);
+    const icons = { pass: 'check', warn: 'alert', fail: 'x', skip: 'skip', na: 'minus' };
     return h('div', { class: 'action-bar no-print' },
       back,
       h('span', { class: 'spacer' }),
       h('div', { class: 'result-bar', 'data-id': s.id },
         h('span', { class: 'q', text: t('markResult') }),
         opts.map(o => h('button', { class: 'rbtn xl ' + o + (r.status === o ? ' on' : ''), 'data-s': o, type: 'button',
-          onclick: () => setResult(s.id, { status: o }) }, QFIcon(icons[o]), t(o)))),
+          onclick: () => setResult(s.id, { status: o, manual: true }) }, QFIcon(icons[o]), t(o), s.id === 'keyboard' ? null : h('kbd', { text: KEYS[o] })))),
       h('span', { class: 'spacer' }),
       next);
+  }
+
+  const KEYS = { pass: 'P', warn: 'W', fail: 'F', skip: 'S', na: 'N' };
+  /** P/W/F/S/N mark the result, Enter = Next, Alt+Left = Back. Off on the keyboard test, in text boxes and dialogs. */
+  function onShortcut(e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.repeat) return;
+    const s = vis()[current];
+    if (!s || s.id === 'keyboard' || document.querySelector('dialog[open], .color-overlay')) return;
+    const tg = e.target;
+    if (tg && tg.closest && tg.closest('input, textarea, select, [contenteditable]')) return;
+    if (e.altKey) { if (e.key === 'ArrowLeft' && current > 0) { e.preventDefault(); go(current - 1); } return; }
+    if (e.key === 'Enter') {
+      if (tg && tg.closest && tg.closest('button, a')) return;
+      if (s.kind !== 'report') { e.preventDefault(); go(current + 1); }
+      return;
+    }
+    if (s.kind !== 'test' || e.shiftKey) return;
+    const st = { p: 'pass', w: 'warn', f: 'fail', s: 'skip', n: s.allowNA ? 'na' : null }[e.key.toLowerCase()];
+    if (st) { e.preventDefault(); setResult(s.id, { status: st, manual: true }); }
   }
 
   function go(i) {
@@ -161,19 +193,38 @@
     };
     const close = () => dlg.close();
     const qrErr = h('div', { class: 'err-text' });
-    dlg.replaceChildren(h('form', { method: 'dialog', novalidate: true, onsubmit: e => {
+    // USB stick mode (desktop only): Automatic / On / Off, with what was detected and where reports go.
+    let usbSel = null;
+    const usbBox = qf && qf.portableInfo ? h('div', { class: 'card', style: 'margin-top:12px;padding:12px 14px' }) : null;
+    if (usbBox) {
+      usbSel = h('select', {}, ['auto', 'on', 'off'].map(m => h('option', { value: m, text: t('usbMode_' + m) })));
+      const status = h('p', { class: 'help', style: 'margin:6px 0 0' });
+      const paintUsb = i => {
+        usbSel.value = i.mode;
+        status.textContent = t(i.detected ? 'usbDetected' : 'usbNotDetected') + ' · ' + t('usbFolder', { dir: i.reportsDir });
+      };
+      usbBox.append(h('label', { class: 'field' }, t('usbTitle'), usbSel), h('p', { class: 'help', style: 'margin:6px 0 0', text: t('usbHelp') }), status);
+      qf.portableInfo().then(paintUsb).catch(() => usbBox.remove());
+    }
+    dlg.replaceChildren(h('form', { method: 'dialog', novalidate: true, onsubmit: async e => {
       e.preventDefault();
       const out = {};
       SHOP_FIELDS.forEach(k => { const v = inputs[k].value.trim(); if (v) out[k] = v; });
       if (out.qr && !/^https?:\/\/\S+$/i.test(out.qr)) { qrErr.textContent = t('qrBad'); inputs.qr.focus(); return; }
       localStorage.setItem('qf.shopInfo', JSON.stringify(out));
       localStorage.removeItem('qf.shop');
+      if (usbSel) {
+        try {
+          const i = await qf.setPortableMode(usbSel.value);
+          if (i.usb) await qf.saveShop(out);
+        } catch (err) { qrErr.textContent = t('usbSaveFailed', { err: err.message }); return; }
+      }
       close(); go(current);
     } },
       h('h2', { text: t('settingsTitle') }),
       h('p', { class: 'help', text: t('settingsHelp') }),
-      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), qrErr,
-      h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:14px' },
+      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), usbBox, qrErr,
+      h('div', { class: 'row dlg-foot' },
         h('button', { class: 'btn', type: 'button', onclick: close }, t('cancel')),
         h('button', { class: 'btn primary', type: 'submit' }, QFIcon('check'), t('save')))));
     dlg.showModal();
@@ -212,9 +263,23 @@
       runCleanups(); state = blank(); save(); window.QFApp.state = state; go(0);
     };
     window.addEventListener('langchange', () => { paintChrome(); go(current); });
+    window.addEventListener('keydown', onShortcut);
     paintChrome();
     go(0);
     checkForUpdate();
+    loadUsbShop();
+  }
+
+  /** USB mode: the shop details saved on the stick win over this computer's copy. */
+  async function loadUsbShop() {
+    if (!qf || !qf.loadShop) return;
+    try {
+      const shop = await qf.loadShop();
+      if (shop && JSON.stringify(shop) !== JSON.stringify(shopInfo())) {
+        localStorage.setItem('qf.shopInfo', JSON.stringify(shop));
+        if (vis()[current] && vis()[current].kind === 'report') go(current);
+      }
+    } catch (e) { /* stick removed or unreadable: keep this computer's copy */ }
   }
 
   let update = null;
@@ -244,9 +309,9 @@
   window.QFApp = {
     h, registerTest, boot, qf, steps,
     get state() { return state; }, set state(v) { state = v; },
-    getResult, shopInfo, openSettings, isQuick, QUICK,
+    getResult, setResult, shopInfo, openSettings, isQuick, QUICK, PRESETS, PRESET_ORDER, preset, inPreset,
     visibleTests: () => vis().filter(s => s.kind === 'test'),
-    setMode: m => { state.mode = m === 'quick' ? 'quick' : 'full'; save(); go(0); },
+    setPreset: p => { state.preset = Object.prototype.hasOwnProperty.call(PRESETS, p) ? p : 'full'; delete state.mode; save(); go(0); },
     registerForm: def => steps.push(Object.assign({ kind: 'form' }, def)),
     registerReport: def => steps.push(Object.assign({ kind: 'report' }, def)),
     sleep: ms => new Promise(r => setTimeout(r, ms))

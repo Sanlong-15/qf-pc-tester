@@ -61,11 +61,16 @@
 
       el.append(
         h('h1', { text: t('startTitle') }),
-        h('div', { class: 'mode-switch', role: 'group', 'aria-label': t('modeLabel') },
-          ['full', 'quick'].map(m => h('button', { type: 'button', class: 'mode-btn' + ((state.mode || 'full') === m ? ' on' : ''),
-            'aria-pressed': String((state.mode || 'full') === m), onclick: () => { if ((state.mode || 'full') !== m) QFApp.setMode(m); } },
-            h('strong', { text: t(m === 'quick' ? 'modeQuick' : 'modeFull') }),
-            h('span', { text: t(m === 'quick' ? 'modeQuickSub' : 'modeFullSub', { n: m === 'quick' ? QFApp.QUICK.length : QFApp.steps.filter(s => s.kind === 'test').length }) })))),
+        h('h2', { class: 'preset-title', text: t('presetLabel') }),
+        h('div', { class: 'preset-grid', role: 'group', 'aria-label': t('presetLabel') },
+          QFApp.PRESET_ORDER.map(p => {
+            const on = QFApp.preset() === p;
+            const n = QFApp.steps.filter(s => s.kind === 'test' && QFApp.inPreset(s.id, p)).length;
+            return h('button', { type: 'button', class: 'mode-btn' + (on ? ' on' : ''), 'aria-pressed': String(on),
+              onclick: () => { if (!on) QFApp.setPreset(p); } },
+              h('strong', { text: t('preset_' + p) }), h('span', { text: t('presetTests', { n }) }));
+          })),
+        h('p', { class: 'kbd-help', html: t('kbdHelp') }),
         h('div', { class: 'card' }, h('div', { class: 'grid2' },
           field('customerName'), field('phone', 'tel'), field('ticket'), field('technician'),
           field('repairNotes', 'textarea', true))),

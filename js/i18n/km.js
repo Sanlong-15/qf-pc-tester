@@ -227,6 +227,24 @@ const d = {
   updateAvail: 'មានកំណែ {v} ថ្មី', updateGet: 'ទាញយក',
   savePdf: 'រក្សាទុក PDF', savedTo: 'បានរក្សាទុក៖ {file}', showInFolder: 'បង្ហាញក្នុងថត', openFile: 'បើក',
   historyTitle: 'របាយការណ៍ដែលបានរក្សាទុក', historyNone: 'មិនទាន់មានរបាយការណ៍ទេ។', saveFailed: 'មិនអាចរក្សាទុក PDF បានទេ៖ {err}',
+  // 1.5.0
+  warn: 'ព្រមាន',
+  passWarn: 'ល្អ ប៉ុន្តែមានការព្រមាន',
+  reportTitleFor: 'របាយការណ៍តេស្ត៖ {type}',
+  presetLabel: 'បានជួសជុលអ្វី?',
+  presetTests: 'តេស្ត {n}',
+  preset_full: 'សេវាពេញលេញ', preset_quick: 'ពិនិត្យរហ័ស', preset_screen: 'ប្តូរអេក្រង់',
+  preset_keyboard: 'ប្តូរក្តារចុច', preset_battery: 'ប្តូរថ្ម', preset_charging: 'ជួសជុលរន្ធសាក',
+  preset_upgrade: 'ដំឡើង SSD / RAM', preset_windows: 'ដំឡើង Windows ឡើងវិញ', preset_water: 'ត្រូវទឹក',
+  kbdHelp: 'គ្រាប់ចុចកាត់៖ <kbd>P</kbd> ល្អ · <kbd>W</kbd> ព្រមាន · <kbd>F</kbd> ខូច · <kbd>S</kbd> រំលង · <kbd>N</kbd> មិនអាចពិនិត្យបាន · <kbd>Enter</kbd> បន្ទាប់ · <kbd>Alt</kbd>+<kbd>←</kbd> ថយក្រោយ',
+  screenAuto: 'ប្តូរពណ៌ដោយស្វ័យប្រវត្តិ (រៀងរាល់ ២ វិនាទី)',
+  usbTitle: 'របៀប USB',
+  usbHelp: 'ពេលបើក របាយការណ៍ និងព័ត៌មានហាង ត្រូវរក្សាទុកជាប់នឹងកម្មវិធី (ឧ. នៅលើ USB របស់អ្នក) មិនមែននៅលើកុំព្យូទ័រនេះទេ។',
+  usbMode_auto: 'ស្វ័យប្រវត្តិ', usbMode_on: 'បើក', usbMode_off: 'បិទ',
+  usbDetected: 'កំពុងដំណើរការពី USB',
+  usbNotDetected: 'កំពុងដំណើរការពីកុំព្យូទ័រនេះ',
+  usbFolder: 'ថតរបាយការណ៍៖ {dir}',
+  usbSaveFailed: 'មិនអាចរក្សាទុកនៅលើ USB បានទេ៖ {err}',
   reportFooter: 'តេស្តដោយ QF PC Tester។ លទ្ធផលបង្ហាញពីស្ថានភាពនៅពេលតេស្ត។'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;

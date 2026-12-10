@@ -9,9 +9,10 @@
     id: 'screen', titleKey: 'step_screen', helpKey: 'screenHelp',
     render(el, api) {
       const { t } = api;
-      let overlay = null;
+      let overlay = null, timer = 0, auto = false;
       const close = () => {
         if (!overlay) return;
+        clearInterval(timer); timer = 0;
         overlay.remove(); overlay = null;
         window.removeEventListener('keydown', onKey, true);
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -21,20 +22,25 @@
       const step = () => { i++; if (i >= FILLS.length) close(); else show(); };
       const onKey = e => {
         e.preventDefault();
-        if (e.key === 'Escape') close();
+        if (auto || e.key === 'Escape') close();
         else if (e.key === 'ArrowLeft') { i = Math.max(0, i - 1); show(); }
         else step();
       };
-      const run = () => {
-        i = 0;
-        overlay = h('div', { class: 'color-overlay', onclick: step });
+      const run = (cycle) => {
+        i = 0; auto = cycle === true;
+        overlay = h('div', { class: 'color-overlay', onclick: auto ? close : step });
+        if (auto) timer = setInterval(() => { i = (i + 1) % FILLS.length; show(); }, 2000);
         document.body.append(overlay); show();
         window.addEventListener('keydown', onKey, true);
         document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
       };
       const fsChange = () => { if (!document.fullscreenElement) close(); };
       document.addEventListener('fullscreenchange', fsChange);
-      api.onLeave(() => { close(); document.removeEventListener('fullscreenchange', fsChange); });
+      api.onLeave(() => {
+        close(); document.removeEventListener('fullscreenchange', fsChange);
+        // touchscreen PC but nobody touched the box: record 0 so the automatic rule can flag it
+        if (navigator.maxTouchPoints > 0 && !touches) api.setResult(null, { touch: '0' });
+      });
 
       // touch area: draws for finger, pen or mouse; counts finger/pen touches and the most fingers at once.
       const touch = h('canvas', { class: 'pad', style: 'height:220px' });
@@ -81,7 +87,9 @@
       touch.addEventListener('contextmenu', e => e.preventDefault());   // long-press on touch would open a menu
 
       el.append(
-        h('button', { class: 'btn primary big', type: 'button', onclick: run }, t('screenRun')),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary big', type: 'button', onclick: () => run(false) }, t('screenRun')),
+          h('button', { class: 'btn big', type: 'button', onclick: () => run(true) }, QFIcon('restart'), t('screenAuto'))),
         h('p', { class: 'help', style: 'margin-top:18px', text: t('screenTouch') }),
         h('div', { class: 'checks' }, tCount, fCount),
         touch, tMsg,

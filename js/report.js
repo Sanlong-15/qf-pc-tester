@@ -82,7 +82,7 @@
             h('div', { class: 'rbrand' }, h('img', { class: 'rlogo', src: 'img/logo.png', alt: '' }), h('div', {},
               info.name ? h('div', { class: 'shop', text: info.name }) : null,
               contact ? h('div', { class: 'contact', text: contact }) : null,
-              h('h1', { text: t(QFApp.isQuick() ? 'reportTitleQuick' : 'reportTitle') }))),
+              h('h1', { text: QFApp.preset() === 'full' ? t('reportTitle') : QFApp.isQuick() ? t('reportTitleQuick') : t('reportTitleFor', { type: t('preset_' + QFApp.preset()) }) }))),
             h('div', { style: 'text-align:right;font-size:13px' },
               h('div', {}, `${t('date')}: ${new Date().toLocaleString(QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB')}`),
               c.ticket ? h('div', {}, `${t('ticket')}: ${c.ticket}`) : null)),
@@ -90,8 +90,8 @@
             h('table', {}, kvRows([['customerName', c.customerName], ['phone', c.phone], ['technician', c.technician], ['repairNotes', c.repairNotes]])),
             h('table', {}, kvRows([['os', sys.os], ['model', sys.model], ['serial', sys.serial], ['cpuModel', sys.cpuModel],
               ['ram', sys.ram], ['disk', sys.disk], ['gpu', sys.gpu]]))),
-          h('div', { class: 'verdict ' + verdict, text: `${t('overall')}: ${t(verdict)}` }),
-          h('div', { class: 'summary' }, ['pass', 'fail', 'skip', 'na', 'pending'].map(st =>
+          h('div', { class: 'verdict ' + verdict, text: `${t('overall')}: ${t(verdict === 'warn' ? 'passWarn' : verdict)}` }),
+          h('div', { class: 'summary' }, ['pass', 'warn', 'fail', 'skip', 'na', 'pending'].map(st =>
             h('div', { class: 'sbox ' + st },
               h('div', { class: 'n', text: String(tests.filter(x => results[x.id].status === st).length) }),
               h('div', { class: 'l', text: t(st) })))),

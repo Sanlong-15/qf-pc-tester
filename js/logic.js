@@ -10,8 +10,77 @@
   function overallVerdict(results) {
     const st = Object.values(results || {}).map(r => r && r.status);
     if (st.includes('fail')) return 'fail';
-    if (st.includes('pending') || !st.includes('pass')) return 'incomplete';
-    return 'pass';
+    if (st.includes('pending') || !(st.includes('pass') || st.includes('warn'))) return 'incomplete';
+    return st.includes('warn') ? 'warn' : 'pass';
+  }
+
+  const RANK = { pass: 1, warn: 2, fail: 3 };
+  /** Worse of two statuses: fail > warn > pass. Other values (na, skip) count only when the other is empty. */
+  function worst(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    return (RANK[b] || 0) > (RANK[a] || 0) ? b : a;
+  }
+
+  /** First number in a text like '41%', '120 MB/s', '7.3 Mbps', '96 °C'. null if none. */
+  const num = v => { const m = /-?\d+(?:\.\d+)?/.exec(String(v == null ? '' : v)); return m ? parseFloat(m[0]) : null; };
+  const temp = v => { const n = num(v); return n == null ? null : n >= 95 ? 'fail' : n >= 85 ? 'warn' : 'pass'; };
+
+  /** Automatic result from a test's details. null = no opinion (not enough data). */
+  function judge(id, d, ctx) {
+    d = d || {}; ctx = ctx || {};
+    switch (id) {
+      case 'battery': {
+        const hp = num(d.health), cy = num(d.cycles);
+        if (hp == null) return null;
+        let r = hp >= 80 ? 'pass' : hp >= 60 ? 'warn' : 'fail';
+        if (cy != null && cy > 1000) r = worst(r, 'warn');
+        return r;
+      }
+      case 'storage': {
+        const parts = String(d.health || '').split(';').map(x => x.split(':').pop().trim()).filter(Boolean);
+        if (parts.some(x => x !== 'Ok' && x !== '—')) return 'fail';
+        if (!parts.includes('Ok')) return null;
+        const rd = num(d.read);
+        return rd != null && rd < 80 ? 'warn' : 'pass';
+      }
+      case 'cooling': {
+        const dr = num(d.drop);
+        if (dr == null) return null;
+        return worst(dr > 25 ? 'fail' : 'pass', temp(d.maxTemp));
+      }
+      case 'gpu': {
+        if (!d.avgFps) return null;
+        const fz = num(d.freezes), dr = num(d.drop);
+        return worst((fz || 0) > 0 || (dr != null && dr > 30) ? 'fail' : 'pass', temp(d.gpuTemp));
+      }
+      case 'memory': { const e = num(d.errors); return e == null ? null : e > 0 ? 'fail' : 'pass'; }
+      case 'keyboard': { const m = /(\d+)\/(\d+)/.exec(d.pressed || ''); return m && +m[1] >= +m[2] ? 'pass' : null; }
+      case 'internet': { const n = num(d.speed); return n == null ? null : n < 5 ? 'warn' : 'pass'; }
+      case 'microphone': { const n = num(d.peak); return n == null ? null : n < 10 ? 'warn' : 'pass'; }
+      case 'screen': return ctx.touchScreen && d.touch === '0' ? 'fail' : null;
+      default: return null;
+    }
+  }
+
+  // Repair-type presets: which tests are shown. null = every test.
+  const BASICS = ['cpu', 'battery', 'internet'];
+  const PRESETS = {
+    full: null,
+    quick: ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'battery', 'internet', 'ports'],
+    screen: ['screen', 'webcam', 'speakers', ...BASICS],
+    keyboard: ['keyboard', 'touchpad', ...BASICS],
+    battery: ['battery', 'cooling', 'ports', ...BASICS],
+    charging: ['battery', 'ports', 'usb', ...BASICS],
+    water: null,
+    upgrade: ['storage', 'memory', 'cooling', ...BASICS],
+    windows: ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'bluetooth', 'usb', ...BASICS]
+  };
+  /** Preset of a saved state; old 'mode: quick' becomes the quick preset. */
+  function presetOf(state) {
+    const p = state && state.preset;
+    if (p && Object.prototype.hasOwnProperty.call(PRESETS, p)) return p;
+    return state && state.mode === 'quick' && !p ? 'quick' : 'full';
   }
 
   /** samples = performance per second during stress. Baseline = first 10%, end = last 25%. */
@@ -57,5 +126,5 @@
     return Math.round(n / 1024 ** 2) + ' MB';
   }
 
-  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions };
+  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS };
 });

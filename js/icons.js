@@ -4,6 +4,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     minus: '<path d="M6 12h12"/>',
+    alert: '<path d="M12 4L2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/>',
     skip: '<path d="M6 6.5l5.5 5.5L6 17.5M13 6.5l5.5 5.5-5.5 5.5"/>',
     arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
