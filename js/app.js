@@ -265,7 +265,7 @@
     // Auto-start Auto-run (both versions) and the shop's Telegram bot (desktop only; the token stays in the main process).
     const autoStart = h('input', { type: 'checkbox' }); autoStart.checked = localStorage.getItem('qf.autoStart') !== 'off';
     const autoNext = h('input', { type: 'checkbox' }); autoNext.checked = localStorage.getItem('qf.autoNext') !== 'off';
-    const voice = h('input', { type: 'checkbox' }); voice.checked = localStorage.getItem('qf.voice') !== 'off';
+    const voice = h('input', { type: 'checkbox' }); voice.checked = localStorage.getItem('qf.voice') === 'on';
     const vi = window.QFApp.voiceInfo ? window.QFApp.voiceInfo() : { ok: false };
     const autoBox = h('div', { style: 'margin-top:12px' },
       h('label', { class: 'check-line' }, autoStart, ' ', t('autoStartSetting')),
@@ -423,7 +423,7 @@
 
   /** Short two-note chime + system notification (desktop) or web notification (if allowed). */
   function alertDone(title, body) {
-    try {
+    if (localStorage.getItem('qf.voice') === 'on') try {
       const ac = new (window.AudioContext || window.webkitAudioContext)();
       [[880, 0], [1320, 0.18]].forEach(([f, at]) => {
         const o = ac.createOscillator(), g = ac.createGain();

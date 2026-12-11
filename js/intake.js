@@ -105,7 +105,7 @@
       if (!code || !code.data) return;
       const o = L.parseTicket(code.data);
       if (!o) { if (code.data !== lastBad) { lastBad = code.data; msg.className = 'warn'; msg.textContent = t('scanNotQf'); } return; }
-      QFApp.alertDone && beep();
+      if (QFApp.soundOn && QFApp.soundOn()) beep();
       close();
       onResult(o);
     }, 200);

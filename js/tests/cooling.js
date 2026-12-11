@@ -19,8 +19,8 @@
       });
       c.stroke();
     };
-    line(perf, Math.max(...perf) * 1.1 || 1, '#1640b0');
-    line(temps, 110, '#d0342c');
+    line(perf, Math.max(...perf) * 1.1 || 1, '#2754c5');
+    line(temps, 110, '#c8372f');
     // 95 °C line
     if (temps.some(v => v != null)) {
       c.setLineDash([4, 4]); c.strokeStyle = 'rgba(208,52,44,.5)'; c.beginPath();
@@ -44,15 +44,15 @@
       const path = (key, max) => samples.filter(p => p[key] != null).map((p, i) => (i ? 'L' : 'M') + x(p.s).toFixed(1) + ',' + (H - P - (Math.min(p[key], max) / max) * (H - P - 10)).toFixed(1)).join(' ');
       const maxFps = Math.max(60, ...samples.map(p => p.fps || 0));
       const y95 = (H - P - (95 / 110) * (H - P - 10)).toFixed(1);
-      const lines = [['temp', 110, '#d0342c'], ['perf', 120, '#1640b0'], ['fps', maxFps * 1.1, '#1f8a4c']].map(([k, m, c]) => {
+      const lines = [['temp', 110, '#c8372f'], ['perf', 120, '#2754c5'], ['fps', maxFps * 1.1, '#17804a']].map(([k, m, c]) => {
         const d = path(k, m); return d ? `<path d="${d}" fill="none" stroke="${c}" stroke-width="2"/>` : '';
       }).join('');
       const endLbl = maxS < 90 ? maxS + ' s' : Math.round(maxS / 60) + ' min';
       const esc = v => String(v).replace(/[<>&"]/g, '');
       return `<svg class="stress-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(t('stressGraph'))}">` +
-        `<rect x="${P}" y="10" width="${W - P - 8}" height="${H - P - 10}" fill="none" stroke="#c8cfdb"/>` +
-        (samples.some(p => p.temp != null) ? `<line x1="${P}" x2="${W - 8}" y1="${y95}" y2="${y95}" stroke="#d0342c" stroke-dasharray="4 4" opacity=".5"/><text x="${P + 4}" y="${+y95 - 4}" font-size="10" fill="#d0342c">95 °C</text>` : '') +
-        lines + `<text x="${P}" y="${H - 8}" font-size="11" fill="#5b6478">0</text><text x="${W - 8}" y="${H - 8}" font-size="11" fill="#5b6478" text-anchor="end">${endLbl}</text></svg>`;
+        `<rect x="${P}" y="10" width="${W - P - 8}" height="${H - P - 10}" fill="none" stroke="#e2e3e6"/>` +
+        (samples.some(p => p.temp != null) ? `<line x1="${P}" x2="${W - 8}" y1="${y95}" y2="${y95}" stroke="#c8372f" stroke-dasharray="4 4" opacity=".5"/><text x="${P + 4}" y="${+y95 - 4}" font-size="10" fill="#c8372f">95 °C</text>` : '') +
+        lines + `<text x="${P}" y="${H - 8}" font-size="11" fill="#6b6e76">0</text><text x="${W - 8}" y="${H - 8}" font-size="11" fill="#6b6e76" text-anchor="end">${endLbl}</text></svg>`;
     }
   };
   QFApp.stress = stress;
@@ -192,8 +192,8 @@
         prev.shutdown ? h('div', { class: 'err', text: t('stressShutdownMsg') }) : '',
         h('div', { class: 'row' }, startBtn, stopBtn, h('label', { class: 'field' }, t('stressMode'), modeSel), h('label', { class: 'field' }, t('coolDuration'), dur), ...quick),
         h('div', { class: 'progress' }, prog), msg, stats, chart, gpuCanvas,
-        h('div', { class: 'help', style: 'margin-top:6px' }, h('span', { class: 'legend' }, h('i', { style: 'background:#1640b0' }), t('coolPerf')),
-          h('span', { class: 'legend' }, h('i', { style: 'background:#d0342c' }), t('coolTemp'))),
+        h('div', { class: 'help', style: 'margin-top:6px' }, h('span', { class: 'legend' }, h('i', { style: 'background:#2754c5' }), t('coolPerf')),
+          h('span', { class: 'legend' }, h('i', { style: 'background:#c8372f' }), t('coolTemp'))),
         graphBox);
     }
   });

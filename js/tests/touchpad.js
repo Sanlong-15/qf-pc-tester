@@ -29,7 +29,7 @@
       pad.addEventListener('pointermove', e => {
         if (!drawing) return;
         const [x, y] = pos(e);
-        ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#1640b0';
+        ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#2754c5';
         ctx.lineWidth = 3; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(x, y); ctx.stroke();
         dist += Math.hypot(x - lx, y - ly); [lx, ly] = [x, y];

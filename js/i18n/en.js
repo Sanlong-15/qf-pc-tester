@@ -341,7 +341,7 @@ const d = {
   techTested: 'Tested', techBack: 'Came back', techRate: 'Came-back rate', techBackList: 'Came back: {name}', shopFirst: 'First test', shopAgain: 'Tested again',
   // 1.8.0
   retestFailed: 'Retest failed ({n})', retestHelp: 'Runs again only the tests that failed or had a warning. Passed tests are kept.', wasBefore: 'Was {s} before the fix ({d})',
-  autoNextSetting: 'Go to the next test after Pass', voiceSetting: 'Voice guide (speaks what to do)', voiceTest: 'Test voice',
+  autoNextSetting: 'Go to the next test after Pass', voiceSetting: 'Voice guide and sounds (off = silent)', voiceTest: 'Test voice',
   voiceKm: 'Khmer voice found', voiceNoKm: 'No Khmer voice on this computer: English is used', voiceEn: 'English voice', voiceNone: 'This computer has no voice',
   say_keyboard: 'Press every key on the keyboard.', say_touchpad: 'Move and click on the touchpad, then try two-finger scroll.',
   say_screen: 'Look at each colour for dead pixels and lines.', say_speakers: 'Play the sound and listen to the left and right speaker.',

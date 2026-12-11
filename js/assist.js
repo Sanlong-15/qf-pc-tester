@@ -5,7 +5,7 @@
   const t = (k, v) => QFI18n.t(k, v);
 
   // ---- Voice guide: Khmer voice when the app is in Khmer and the computer has one, otherwise English. ----
-  const voiceOn = () => localStorage.getItem('qf.voice') !== 'off';
+  const voiceOn = () => localStorage.getItem('qf.voice') === 'on';   // silent unless turned on in Settings
   const autoNextOn = () => localStorage.getItem('qf.autoNext') !== 'off';
   function pickVoice() {
     const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
@@ -42,6 +42,7 @@
   function onPage(s) { if (s && s.kind === 'test' && SAY.includes(s.id)) sayKey('say_' + s.id); }
 
   function beep() {
+    if (!voiceOn()) return;
     try {
       const ac = new (window.AudioContext || window.webkitAudioContext)(), o = ac.createOscillator(), g = ac.createGain();
       o.frequency.value = 1046; o.connect(g); g.connect(ac.destination);
@@ -120,5 +121,5 @@
   function liveSoon() { if (qf && qf.livePush && Date.now() - lastPush > 1000) sendLive(); }
   window.addEventListener('langchange', paintLiveChip);
 
-  Object.assign(QFApp, { sayKey, onPage, voiceInfo, afterPass, retestable, retestFailed, startLive, liveSoon, beep });
+  Object.assign(QFApp, { soundOn: voiceOn, sayKey, onPage, voiceInfo, afterPass, retestable, retestFailed, startLive, liveSoon, beep });
 })();

@@ -66,9 +66,9 @@
         if (isFinger(e)) {
           maxFingers = Math.max(maxFingers, [...live.keys()].filter(id => fingerIds.has(id) || id === e.pointerId).length);
           fingerIds.add(e.pointerId);
-          dot(p[0], p[1], '#1f9d55'); tMsg.textContent = '';
+          dot(p[0], p[1], '#17804a'); tMsg.textContent = '';
         } else {
-          mouseTaps++; dot(p[0], p[1], '#8a94a6');
+          mouseTaps++; dot(p[0], p[1], '#9a9da4');
           tMsg.textContent = t(navigator.maxTouchPoints > 0 ? 'touchAsMouse' : 'touchNoScreen');
         }
         api.setResult(null, { touch: String(touches), fingers: String(maxFingers) });
@@ -78,7 +78,7 @@
         if (!live.has(e.pointerId)) return;
         const [lx, ly] = live.get(e.pointerId), p = xy(e);
         const c = touch.getContext('2d');
-        c.strokeStyle = isFinger(e) ? '#1f9d55' : '#8a94a6'; c.lineWidth = 4; c.lineCap = 'round';
+        c.strokeStyle = isFinger(e) ? '#17804a' : '#9a9da4'; c.lineWidth = 4; c.lineCap = 'round';
         c.beginPath(); c.moveTo(lx, ly); c.lineTo(p[0], p[1]); c.stroke();
         live.set(e.pointerId, p);
       });
