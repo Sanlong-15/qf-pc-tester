@@ -6,7 +6,29 @@
     id: 'bluetooth', titleKey: 'step_bluetooth', helpKey: 'btHelp', allowNA: true,
     render(el, api) {
       const { t, qf } = api;
+      // 10 s scan for nearby devices (desktop collects them quietly; the web version shows Chrome's own chooser).
+      const scanMsg = h('div', { class: 'help' });
+      const scanBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        if (!navigator.bluetooth) { scanMsg.className = 'warn'; scanMsg.textContent = t('btNoScan'); return; }
+        scanBtn.disabled = true; scanMsg.className = 'help'; scanMsg.textContent = t('btScanning');
+        if (qf && qf.btScanStart) {
+          await qf.btScanStart(10000);
+          navigator.bluetooth.requestDevice({ acceptAllDevices: true }).catch(() => {});
+          await QFApp.sleep(10000);
+          const list = await qf.btScanResult();
+          const named = list.filter(d => d.name);
+          scanMsg.className = list.length ? 'ok-msg' : 'warn';
+          scanMsg.textContent = list.length ? t('btFound', { n: list.length, names: named.slice(0, 6).map(d => d.name).join(', ') || '—' }) : t('btFoundNone');
+          api.setResult(null, { found: String(list.length) });
+        } else {
+          try { const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true }); scanMsg.className = 'ok-msg'; scanMsg.textContent = t('btFound', { n: 1, names: d.name || '—' }); api.setResult(null, { found: '1' }); }
+          catch (e) { scanMsg.textContent = t('btScanWeb'); }
+        }
+        scanBtn.disabled = false;
+      } }, QFIcon('play'), t('btScan'));
+      el.append(h('div', { class: 'row', style: 'margin-bottom:6px' }, scanBtn), h('p', { class: 'help', style: 'margin:0 0 6px', text: t('btScanHelp') }), scanMsg);
       if (!qf || !qf.getBluetooth) { el.append(h('div', { class: 'warn', text: t('needDesktop') })); return; }
+      el.append(h('h2', { style: 'margin-top:16px', text: t('btPairedTitle') }));
       const box = h('div', { text: t('loading') });
       let timer = 0;
       const load = () => qf.getBluetooth().then(list => {

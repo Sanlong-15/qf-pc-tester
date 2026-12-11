@@ -20,6 +20,13 @@
           document.getElementById('nS').textContent = w.quality != null ? w.quality + '%' : (w.signalLevel ? w.signalLevel + ' dBm' : '—');
           api.setResult(null, { wifi: [w.ssid, w.quality != null && w.quality + '%'].filter(Boolean).join(' · ') });
         }).catch(() => {});
+        if (qf.getWifiSignal) qf.getWifiSignal().then(w => {
+          if (!w || w.dbm == null) return;
+          document.getElementById('nS').textContent = w.dbm + ' dBm';
+          api.setResult(null, { wifiSignal: w.dbm + ' dBm' });
+          const shop = window.QFLogic.shopWifi(QFApp.history);
+          if (shop != null) msg.append(h('p', { class: 'help usual' + (w.dbm <= shop - 15 ? ' slow' : ''), text: t('wifiVsShop', { v: w.dbm, u: Math.round(shop) }) }));
+        }).catch(() => {});
       }
       let ctrl = null;
       api.onLeave(() => ctrl && ctrl.abort());

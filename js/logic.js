@@ -72,6 +72,111 @@
     return { visits: hits.length, last, name: last && last.customer, phone: last && last.phone, sameComputer };
   }
 
+
+  // ---- 1.7.0 ----
+  /** Ticket ids for Telegram links: A-Z a-z 0-9 _ - only, at most 64 characters. */
+  const safeTicketId = t => String(t || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+  /** Take-in label QR text: QF1|ticket|name|phone|preset|problem (URL-encoded, at most 300 characters). */
+  function ticketPayload({ ticket, name, phone, preset, problem } = {}) {
+    const e = v => encodeURIComponent(String(v || '').trim());
+    const head = ['QF1', e(ticket), e(name), e(phone), e(preset)].join('|') + '|';
+    let pr = String(problem || '').trim();
+    while (pr && (head + e(pr)).length > 300) pr = pr.slice(0, -1);
+    return head + e(pr);
+  }
+  function parseTicket(s) {
+    const p = String(s || '').split('|');
+    if (p[0] !== 'QF1' || p.length < 6) return null;
+    const d = v => { try { return decodeURIComponent(v); } catch (e) { return v; } };
+    const o = { ticket: d(p[1]), name: d(p[2]), phone: d(p[3]), preset: d(p[4]), problem: d(p.slice(5).join('|')) };
+    if (!Object.prototype.hasOwnProperty.call(PRESETS, o.preset)) o.preset = '';
+    return o.ticket || o.name || o.phone ? o : null;
+  }
+
+  /** Watches key events: chatter = same key pressed again within chatterMs after a release (not auto-repeat);
+      stuck = held longer than stuckMs, or already down when watching began (first event is a repeat). */
+  function keyWatch({ chatterMs = 40, stuckMs = 3000 } = {}) {
+    const downAt = {}, upAt = {}, chatter = new Set(), stuck = new Set();
+    return {
+      down(code, repeat, t) {
+        if (repeat) { if (downAt[code] == null) { downAt[code] = t - stuckMs; stuck.add(code); } return; }
+        if (upAt[code] != null && t - upAt[code] <= chatterMs) chatter.add(code);
+        downAt[code] = t;
+      },
+      up(code, t) { downAt[code] = null; upAt[code] = t; },
+      check(t) { for (const c in downAt) if (downAt[c] != null && t - downAt[c] >= stuckMs) stuck.add(c); return { chatter: [...chatter], stuck: [...stuck] }; },
+      held: t => Object.keys(downAt).filter(c => downAt[c] != null && t - downAt[c] >= stuckMs),
+      reset() { for (const k in downAt) delete downAt[k]; for (const k in upAt) delete upAt[k]; chatter.clear(); stuck.clear(); }
+    };
+  }
+
+  /** Charging check from samples taken while plugged in: none = 0 W the whole time (battery not full), slow = under 10 W below 80 %. */
+  function chargeCheck({ plugged, pct, ratesW }) {
+    const r = (ratesW || []).filter(Number.isFinite);
+    if (!plugged || !r.length || !Number.isFinite(pct)) return null;
+    const best = Math.max(...r);
+    if (pct < 95 && best <= 0) return 'none';
+    if (pct < 80 && best < 10) return 'slow';
+    return 'ok';
+  }
+  /** USB port class from OS link speed (Mb/s) or a timed write (MB/s). */
+  function usbClass({ linkMbps, writeMBs } = {}) {
+    if (Number.isFinite(linkMbps) && linkMbps > 0) return linkMbps >= 5000 ? 'usb3' : 'usb2';
+    if (Number.isFinite(writeMBs) && writeMBs > 0) return writeMBs >= 40 ? 'usb3' : 'usb2slow';
+    return null;
+  }
+  /** Wi-Fi signal text ("-48 dBm" or "75%") → dBm. */
+  function wifiDbm(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    const s = String(v == null ? '' : v);
+    const m = /(-?\d+(?:\.\d+)?)\s*dBm/i.exec(s); if (m) return +m[1];
+    const p = /(\d+(?:\.\d+)?)\s*%/.exec(s); if (p) return Math.round(+p[1] / 2 - 100);
+    return null;
+  }
+  /** Median Wi-Fi signal of the shop's past reports (any model); needs 5 or more. */
+  function shopWifi(history) {
+    const v = (Array.isArray(history) ? history : []).map(e => e && e.scores && wifiDbm(e.scores.wifi)).filter(x => x != null);
+    return v.length >= 5 ? median(v) : null;
+  }
+
+  /** Per-technician counts for reports dated from..to (ISO); came back = same serial tested again within `days` after. */
+  function techStats(history, { from, to, days = 30 } = {}) {
+    const reps = (Array.isArray(history) ? history : []).filter(e => e && e.kind !== 'intake' && e.date)
+      .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const inRange = e => (!from || e.date >= from) && (!to || e.date <= to);
+    const out = {};
+    reps.forEach((e, i) => {
+      if (!inRange(e)) return;
+      const who = (e.tech || '').trim() || '—';
+      const o = out[who] || (out[who] = { tech: who, tested: 0, pass: 0, warn: 0, fail: 0, cameBack: 0, cameBackList: [] });
+      o.tested++;
+      if (e.verdict === 'pass' || e.verdict === 'warn' || e.verdict === 'fail') o[e.verdict]++;
+      if (e.serial) {
+        const limit = new Date(e.date).getTime() + days * 864e5;
+        const again = reps.slice(i + 1).find(x => x.serial === e.serial && new Date(x.date).getTime() <= limit);
+        if (again) { o.cameBack++; o.cameBackList.push({ first: e, again }); }
+      }
+    });
+    return Object.values(out).map(o => Object.assign(o, { rate: o.tested ? Math.round((o.cameBack / o.tested) * 100) : 0 }))
+      .sort((a, b) => b.tested - a.tested);
+  }
+  /** One row per ticket (or per report without ticket): intake joined with its latest report. */
+  function dailyRows(history, { from, to, tech } = {}) {
+    const rows = new Map();
+    (Array.isArray(history) ? history : []).filter(e => e && e.date).forEach((e, i) => {
+      const key = e.ticket ? 't:' + String(e.ticket).trim().toLowerCase() : 'r:' + i;
+      const r = rows.get(key) || { ticket: e.ticket || '', intake: null, report: null };
+      if (e.kind === 'intake') r.intake = e; else if (!r.report || e.date >= r.report.date) r.report = e;
+      rows.set(key, r);
+    });
+    return [...rows.values()].map(r => {
+      const last = r.report || r.intake;
+      return Object.assign(r, { date: last.date, customer: last.customer || '', model: (r.report && r.report.model) || '', preset: last.preset || '',
+        tech: last.tech || '', status: !r.report ? 'waiting' : r.report.telegram === 'sent' ? 'sent' : 'tested', verdict: r.report ? r.report.verdict : null });
+    }).filter(r => (!from || r.date >= from) && (!to || r.date <= to) && (!tech || r.tech === tech))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+
   /** Automatic result from a test's details. null = no opinion (not enough data). */
   function judge(id, d, ctx) {
     d = d || {}; ctx = ctx || {};
@@ -82,6 +187,9 @@
         if (hp != null) r = hp >= 80 ? 'pass' : hp >= 60 ? 'warn' : 'fail';
         if (r && cy != null && cy > 1000) r = worst(r, 'warn');
         if (rt != null) r = worst(r, rt >= 3 ? 'pass' : rt >= 1.5 ? 'warn' : 'fail');
+        if (d.chargeCheck) r = worst(r, d.chargeCheck === 'none' ? 'fail' : d.chargeCheck === 'slow' ? 'warn' : 'pass');
+        const cw = num(d.chargerW);
+        if (cw != null && ctx.usualCharger && cw < ctx.usualCharger * 0.75) r = worst(r || 'pass', 'warn');
         return r;
       }
       case 'storage': {
@@ -116,8 +224,20 @@
         return worst(worst((fz || 0) > 0 || (dr != null && dr > 30) ? 'fail' : 'pass', temp(d.gpuTemp)), slower(fp, ctx.usual) ? 'warn' : null);
       }
       case 'memory': { const e = num(d.errors); return e == null ? null : e > 0 ? 'fail' : 'pass'; }
-      case 'keyboard': { const m = /(\d+)\/(\d+)/.exec(d.pressed || ''); return m && +m[1] >= +m[2] ? 'pass' : null; }
-      case 'internet': { const n = num(d.speed); return n == null ? null : n < 5 ? 'warn' : 'pass'; }
+      case 'keyboard': {
+        if (d.chatter) return 'fail';
+        const m = /(\d+)\/(\d+)/.exec(d.pressed || '');
+        const r = m && +m[1] >= +m[2] ? 'pass' : null;
+        return d.stuck ? 'warn' : r;
+      }
+      case 'usb': return d.portsSlow != null ? (+d.portsSlow > 0 ? 'warn' : 'pass') : null;
+      case 'bluetooth': { const n = num(d.found); return n == null ? null : n > 0 ? 'pass' : null; }
+      case 'internet': {
+        const n = num(d.speed), w = wifiDbm(d.wifiSignal);
+        let r = n == null ? null : n < 5 ? 'warn' : 'pass';
+        if (w != null && ctx.shopWifi != null && w <= ctx.shopWifi - 15) r = worst(r || 'pass', 'warn');
+        return r;
+      }
       case 'microphone': { const n = num(d.peak); return n == null ? null : n < 10 ? 'warn' : 'pass'; }
       case 'screen': return ctx.touchScreen && d.touch === '0' ? 'fail' : null;
       default: return null;
@@ -187,5 +307,5 @@
     return Math.round(n / 1024 ** 2) + ' MB';
   }
 
-  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch };
+  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch, safeTicketId, ticketPayload, parseTicket, keyWatch, chargeCheck, usbClass, wifiDbm, shopWifi, techStats, dailyRows };
 });

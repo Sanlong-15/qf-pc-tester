@@ -8,7 +8,9 @@
     read: 'stoRead', level: 'batLevel', charging: 'batCharging', cycles: 'batCycles', speed: 'netSpeed', wifi: 'netWifi',
     avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu', touch: 'repTouch', fingers: 'repFingers',
     vsUsual: 'repUsual', model: 'model', runtime: 'batRuntime', drain: 'batDrain', wear: 'stoWear', hours: 'stoHours', readErrors: 'stoReadErr',
-    problems: 'drvProblems', activated: 'drvActivated', camCheck: 'camCheck', selfTest: 'spkSelfTest'
+    problems: 'drvProblems', activated: 'drvActivated', camCheck: 'camCheck', selfTest: 'spkSelfTest',
+    chargerW: 'chgAdapter', chargeRateW: 'chgRate', chargeCheck: 'chgResult', wifiSignal: 'netSignal', found: 'btFoundLbl', ports: 'spTitle',
+    layout: 'kbLayout', chatter: 'kbChatterLbl', stuck: 'kbStuckLbl', resolution: 'camRes'
   };
 
   /** QR code (SVG, drawn offline) + caption. Returns null if the link cannot be encoded. */
@@ -38,9 +40,9 @@
         if (!key) return k;
         return key === 'kbPressed' ? t('step_keyboard') : t(key);
       };
-      const VALUE_KEYS = { camCheck: 'cam_', activated: 'yn_' };
+      const VALUE_KEYS = { camCheck: 'cam_', activated: 'yn_', chargeCheck: 'chgv_' };
       const val = (k, v) => (VALUE_KEYS[k] ? t(VALUE_KEYS[k] + v) : v);
-      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList')
+      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList' && k !== 'portsSlow')
         .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k, id)}: ${val(k, v)}`)).join(' · ');
       const before = state.before && state.before.results ? state.before : null;
 
@@ -79,27 +81,70 @@
       history.append(h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { text: t('historyTitle') }), search), listBox);
       const loadHistory = () => Promise.all([qf.listReports(), QFApp.loadHistory()]).then(([list]) => { files = list; paintHistory(); })
         .catch(e => listBox.replaceChildren(h('div', { class: 'err', text: e.message })));
+      let lastSaved = null;
       const savePdf = async btn => {
-        btn.disabled = true; saveMsg.replaceChildren();
+        if (btn) btn.disabled = true; saveMsg.replaceChildren();
         try {
           const R = k => QFApp.num((results[k] && results[k].details || {})[k === 'cpu' ? 'score' : k === 'gpu' ? 'avgFps' : 'read']);
           const scores = {};
           [['cpu', 'cpu'], ['diskRead', 'storage'], ['gpuFps', 'gpu']].forEach(([key, id]) => { const v = results[id] && R(id); if (v != null) scores[key] = v; });
           const w = QFApp.num(((results.storage || {}).details || {}).write); if (w != null) scores.diskWrite = w;
+          const wf = window.QFLogic.wifiDbm(((results.internet || {}).details || {}).wifiSignal); if (wf != null) scores.wifi = wf;
+          const cw = QFApp.num(((results.battery || {}).details || {}).chargerW); if (cw != null) scores.chargerW = cw;
           const f = await qf.savePdf(fileName(), { ticket: c.ticket, customer: c.customerName, phone: c.phone, preset: QFApp.preset(),
-            verdict, model: sys.model, serial: sys.serial, scores });
+            verdict, model: sys.model, serial: sys.serial, tech: c.technician, scores });
           saveMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('savedTo', { file: f.name }), ' ',
             h('button', { class: 'btn', type: 'button', onclick: () => qf.showReport(f.name) }, QFIcon('folder'), t('showInFolder'))));
+          lastSaved = f.name;
           loadHistory();
+          if (btn && tg.info && tg.info.set && tg.info.autoSend && c.ticket) {
+            const l = await qf.tgLink(c.ticket).catch(() => null);
+            if (l && l.linked) sendTelegram(true);
+          }
         } catch (e) { saveMsg.append(h('div', { class: 'err', text: t('saveFailed', { err: e.message }) })); }
-        btn.disabled = false;
+        if (btn) btn.disabled = false;
+        return lastSaved;
       };
+      // Send to Telegram (desktop, shop bot set in Settings). The customer links the ticket by scanning a QR and pressing Start.
+      const tg = { info: null, busy: false };
+      const tgMsg = h('div', { class: 'no-print' });
+      const cleanErr = e => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      const sendTelegram = async auto => {
+        if (tg.busy) return;
+        tgMsg.replaceChildren();
+        if (!c.ticket) { tgMsg.append(h('div', { class: 'warn', text: t('tgNeedTicket') })); return; }
+        tg.busy = true; tgBtn.disabled = true;
+        try {
+          const file = lastSaved || await savePdf(null);
+          if (!file) throw new Error(t('tgNotSaved'));
+          let l = await qf.tgLink(c.ticket);
+          if (!l.linked) {
+            if (auto) return;
+            const box = h('div', { class: 'card', style: 'max-width:820px' }, h('strong', { text: t('tgScanNow') }),
+              h('div', { class: 'tg-qr' }, h('div', { html: QFApp.qrSvg(l.url) }), h('div', {}, h('p', { class: 'help', text: t('tgScanHelp') }),
+                h('p', { class: 'help', text: l.url }), h('p', { class: 'help', text: t('tgWaiting') }))));
+            tgMsg.append(box);
+            const ok = await qf.tgWaitLink(c.ticket, 300000);
+            box.remove();
+            if (!ok) { tgMsg.append(h('div', { class: 'warn', text: t('tgTimeout') })); return; }
+          }
+          const shop = QFApp.shopInfo();
+          const caption = `${shop.name || 'QF'} · ${t('ticket')}: ${c.ticket} · ${t('overall')}: ${t(verdict === 'warn' ? 'passWarn' : verdict)}`;
+          const r = await qf.tgSend(file, c.ticket, caption);
+          tgMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('tgSent', { name: r.name || c.customerName || c.ticket })));
+          loadHistory();
+        } catch (e) { tgMsg.append(h('div', { class: 'err', text: t('tgSendFailed', { err: cleanErr(e) }) })); }
+        finally { tg.busy = false; tgBtn.disabled = false; }
+      };
+      const tgBtn = h('button', { class: 'btn big', type: 'button', hidden: true, onclick: () => sendTelegram(false) }, QFIcon('send'), t('tgSend'));
+      if (qf && qf.tgInfo) qf.tgInfo().then(i => { tg.info = i; tgBtn.hidden = !i.set; }).catch(() => {});
       const kvRows = pairs => pairs.filter(([, v]) => v).map(([k, v]) => h('tr', {}, h('th', { style: 'width:38%', text: t(k) }), h('td', { text: v })));
 
       el.append(...[
         h('div', { class: 'row no-print', style: 'margin-bottom:14px' },
           qf && qf.savePdf ? h('button', { class: 'btn primary big', type: 'button', onclick: e => savePdf(e.currentTarget) }, QFIcon('save'), t('savePdf')) : null,
           h('button', { class: 'btn big' + (qf && qf.savePdf ? '' : ' primary'), type: 'button', onclick: () => window.print() }, QFIcon('printer'), t(qf && qf.savePdf ? 'printOnly' : 'print')),
+          qf && qf.tgInfo ? tgBtn : null,
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn big', type: 'button', title: t('beforeHelp'), onclick: () => {
             if (!confirm(t('beforeConfirm'))) return;
@@ -109,7 +154,7 @@
           } }, QFIcon('restart'), t('saveBefore'))),
         before ? h('div', { class: 'ok-msg no-print', style: 'max-width:820px;margin-bottom:12px' }, QFIcon('check'), ' ',
           t('beforeSaved', { d: new Date(before.date).toLocaleString(QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB') })) : null,
-        saveMsg,
+        saveMsg, tgMsg,
         info.name ? null : h('div', { class: 'warn no-print', style: 'max-width:820px;margin-bottom:12px' }, t('setShopHint'), ' ',
           h('button', { class: 'btn', type: 'button', onclick: QFApp.openSettings }, QFIcon('settings'), t('settingsTitle'))),
         h('div', { class: 'report' },

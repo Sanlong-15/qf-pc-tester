@@ -86,7 +86,9 @@
     const ui = usualInfo(id, r.details);
     if (ui && ui.pct != null) r.details = Object.assign({}, r.details, { vsUsual: `${Math.round(ui.usual)} (${ui.pct > 0 ? '+' : ''}${ui.pct}%)` });
     if (!patch.manual && !old.manual) {
-      const auto = L.judge(id, r.details, { touchScreen: navigator.maxTouchPoints > 0, usual: ui && ui.usual });
+      const model = state.system && state.system.model;
+      const auto = L.judge(id, r.details, { touchScreen: navigator.maxTouchPoints > 0, usual: ui && ui.usual,
+        usualCharger: id === 'battery' ? L.usualFor(history, model, 'chargerW') : null, shopWifi: id === 'internet' ? L.shopWifi(history) : null });
       if (auto) r.status = L.worst(patch.status || null, auto);
     }
     state.results[id] = r;
@@ -245,11 +247,42 @@
         usbSel.value = i.mode;
         status.textContent = t(i.detected ? 'usbDetected' : 'usbNotDetected') + ' · ' + t('usbFolder', { dir: i.reportsDir });
       };
-      usbBox.append(h('label', { class: 'field' }, t('usbTitle'), usbSel), h('p', { class: 'help', style: 'margin:6px 0 0', text: t('usbHelp') }), status);
+      usbBox.append(h('label', { class: 'field' }, t('usbTitle'), usbSel), h('p', { class: 'help', style: 'margin:6px 0 0', text: t('usbModeHelp') }), status);
       qf.portableInfo().then(paintUsb).catch(() => usbBox.remove());
+    }
+    // Auto-start Auto-run (both versions) and the shop's Telegram bot (desktop only; the token stays in the main process).
+    const autoStart = h('input', { type: 'checkbox' }); autoStart.checked = localStorage.getItem('qf.autoStart') !== 'off';
+    const autoBox = h('label', { class: 'check-line', style: 'margin-top:12px' }, autoStart, ' ', t('autoStartSetting'));
+    let tgBox = null;
+    if (qf && qf.tgInfo) {
+      tgBox = h('div', { class: 'card', style: 'margin-top:12px;padding:12px 14px' });
+      const token = h('input', { type: 'password', autocomplete: 'off', placeholder: t('tgTokenPh'), style: 'flex:1;min-width:220px' });
+      const auto = h('input', { type: 'checkbox' });
+      const st = h('p', { class: 'help', style: 'margin:6px 0 0' });
+      const paintTg = i => {
+        auto.checked = i.autoSend; auto.disabled = !i.set;
+        st.textContent = !i.set ? t('tgNotSet') : t('tgConnected', { bot: '@' + i.bot }) + (i.state === 'error' ? ' · ' + t(i.error === 'conflict' ? 'tgConflict' : 'tgOffline') : '');
+        st.className = 'help' + (i.state === 'error' ? ' err-text' : '');
+        rm.hidden = !i.set;
+      };
+      const saveBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+        if (!token.value.trim()) return;
+        saveBtn.disabled = true; st.textContent = t('tgChecking');
+        try { paintTg(await qf.tgSetToken(token.value.trim(), auto.checked)); token.value = ''; }
+        catch (err) { st.textContent = t('tgBadToken', { err: String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }); st.className = 'help err-text'; }
+        saveBtn.disabled = false;
+      } }, QFIcon('check'), t('tgSaveToken'));
+      const rm = h('button', { class: 'btn', type: 'button', onclick: async () => { if (confirm(t('tgRemoveConfirm'))) paintTg(await qf.tgSetToken('')); } }, QFIcon('trash'), t('tgRemove'));
+      auto.onchange = async () => paintTg(await qf.tgSetAutoSend(auto.checked));
+      tgBox.append(h('strong', { text: t('tgTitle') }), h('p', { class: 'help', style: 'margin:4px 0 8px', text: t('tgHelp') }),
+        h('div', { class: 'row' }, token, saveBtn, rm),
+        h('label', { class: 'check-line', style: 'margin-top:8px' }, auto, ' ', t('tgAutoSend')), st,
+        h('p', { class: 'help', style: 'margin:6px 0 0', text: t('tgStickWarn') }));
+      qf.tgInfo().then(paintTg).catch(() => tgBox.remove());
     }
     dlg.replaceChildren(h('form', { method: 'dialog', novalidate: true, onsubmit: async e => {
       e.preventDefault();
+      localStorage.setItem('qf.autoStart', autoStart.checked ? 'on' : 'off');
       const out = {};
       SHOP_FIELDS.forEach(k => { const v = inputs[k].value.trim(); if (v) out[k] = v; });
       if (out.qr && !/^https?:\/\/\S+$/i.test(out.qr)) { qrErr.textContent = t('qrBad'); inputs.qr.focus(); return; }
@@ -265,7 +298,7 @@
     } },
       h('h2', { text: t('settingsTitle') }),
       h('p', { class: 'help', text: t('settingsHelp') }),
-      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), usbBox, qrErr,
+      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), autoBox, usbBox, tgBox, qrErr,
       h('div', { class: 'row dlg-foot' },
         h('button', { class: 'btn', type: 'button', onclick: close }, t('cancel')),
         h('button', { class: 'btn primary', type: 'submit' }, QFIcon('check'), t('save')))));
@@ -286,6 +319,7 @@
       QFIcon.set(document.getElementById('newBtn'), 'plus', t('newCustomer'));
       const sb = document.getElementById('setBtn');
       sb.replaceChildren(QFIcon('settings')); sb.title = t('settingsTitle'); sb.setAttribute('aria-label', t('settingsTitle'));
+      const shb = document.getElementById('shopBtn'); if (shb) QFIcon.set(shb, 'list', t('shopTitle'));
       QFI18n.apply();
       paintUpdate();
     };
@@ -299,6 +333,8 @@
     applyTheme(localStorage.getItem('qf.theme') === 'dark' ? 'dark' : 'light');
     themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     document.getElementById('setBtn').onclick = openSettings;
+    const shopBtn = document.getElementById('shopBtn');
+    if (qf && qf.history) shopBtn.onclick = () => window.QFApp.openShop(); else shopBtn.remove();
     document.getElementById('langBtn').onclick = () => QFI18n.setLang(QFI18n.getLang() === 'en' ? 'km' : 'en');
     document.getElementById('newBtn').onclick = () => {
       if (!confirm(t('newCustomerConfirm'))) return;
@@ -348,7 +384,25 @@
     } catch (e) { /* offline or rate-limited: say nothing */ }
   }
 
+  /** Short two-note chime + system notification (desktop) or web notification (if allowed). */
+  function alertDone(title, body) {
+    try {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      [[880, 0], [1320, 0.18]].forEach(([f, at]) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(0.0001, ac.currentTime + at); g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + at + 0.35);
+        o.start(ac.currentTime + at); o.stop(ac.currentTime + at + 0.4);
+      });
+      setTimeout(() => ac.close(), 1200);
+    } catch (e) { /* no audio */ }
+    if (qf && qf.notify) qf.notify(title, body).catch(() => {});
+    else if (window.Notification && Notification.permission === 'granted') new Notification(title, { body });
+  }
+
   window.QFApp = {
+    alertDone,
     h, registerTest, boot, qf, steps,
     get state() { return state; }, set state(v) { state = v; },
     get history() { return history; }, loadHistory, usualInfo, num, go: i => go(i), current: () => vis()[current],

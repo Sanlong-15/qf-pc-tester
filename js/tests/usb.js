@@ -42,7 +42,53 @@
       poll();
       timer = setInterval(poll, 2000);
       api.onLeave(() => clearInterval(timer));
-      el.append(h('h2', { text: t('usbConnected') }), listBox, logBox);
+      // Port speed: plug a USB stick into each port; it is tested automatically (OS link speed, or a timed 64 MB write to the stick).
+      const L = window.QFLogic;
+      const speeds = api.result().details._speed ? JSON.parse(api.result().details._speed) : [];   // [{port, cls, link, mbs, want3}]
+      const PORTS = ['pLeftA1', 'pLeftA2', 'pRightA1', 'pRightA2', 'pLeftC', 'pRightC', 'pBackA', 'pOther'];
+      const spBox = h('div'), spStatus = h('p', { class: 'help', text: t('spWaiting') });
+      const clsText = x => x.cls === 'usb3' ? t('spUsb3') : x.cls === 'usb2' ? t('spUsb2') : t('spUsb2slow');
+      const saveSpeeds = () => {
+        const slow = speeds.filter(x => x.want3 && x.cls !== 'usb3').length;
+        api.setResult(null, { _speed: JSON.stringify(speeds), ports: speeds.map(x => `${t(x.port)}: ${clsText(x)}${x.mbs ? ' (' + x.mbs + ' MB/s)' : ''}`).join(' · '),
+          portsSlow: String(slow) });
+        paintSpeeds();
+      };
+      const paintSpeeds = () => {
+        spBox.replaceChildren(...speeds.map((x, i) => {
+          const sel = h('select', { onchange: e => { x.port = e.target.value; saveSpeeds(); } }, PORTS.map(p => h('option', { value: p, text: t(p), selected: p === x.port })));
+          const w3 = h('input', { type: 'checkbox', onchange: e => { x.want3 = e.target.checked; saveSpeeds(); } }); w3.checked = !!x.want3;
+          const bad = x.want3 && x.cls !== 'usb3';
+          return h('div', { class: 'port-row' }, h('span', {}, sel, ' ', h('span', { class: 'chip ' + (bad ? 'warn' : 'pass'), text: clsText(x) }),
+            h('span', { class: 'help', text: '  ' + [x.link ? (x.link >= 1000 ? x.link / 1000 + ' Gb/s' : x.link + ' Mb/s') : null, x.mbs ? x.mbs + ' MB/s' : null].filter(Boolean).join(' · ') })),
+            h('span', { class: 'row' }, h('label', { class: 'check-line' }, w3, ' ', t('spWant3')),
+              h('button', { class: 'btn ghost icon', type: 'button', title: t('tgRemove'), onclick: () => { speeds.splice(i, 1); saveSpeeds(); } }, QFIcon('trash'))));
+        }));
+      };
+      let sticks = null, testing = false;
+      const watchSticks = async () => {
+        if (!qf.getRemovables || testing) return;
+        const list = await qf.getRemovables().catch(() => []);
+        if (!sticks) { sticks = new Set(list.map(d => d.id)); if (list.length) spStatus.textContent = t('spReplug'); return; }
+        const fresh = list.find(d => !sticks.has(d.id));
+        sticks = new Set(list.map(d => d.id));
+        if (!fresh) return;
+        testing = true; spStatus.className = 'help'; spStatus.textContent = t('spTesting', { d: fresh.label });
+        try {
+          const r = await qf.usbSpeedTest(fresh.mount);
+          const used = new Set(speeds.map(x => x.port));
+          speeds.push({ port: PORTS.find(p => !used.has(p)) || 'pOther', cls: L.usbClass({ linkMbps: r.linkMbps, writeMBs: r.writeMBs }) || 'usb2slow',
+            link: r.linkMbps || null, mbs: r.writeMBs || null, want3: false });
+          saveSpeeds();
+          spStatus.textContent = t('spDone');
+        } catch (e) { spStatus.className = 'warn'; spStatus.textContent = t('spFail', { err: String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }); }
+        testing = false;
+      };
+      const spTimer = setInterval(watchSticks, 2000); watchSticks();
+      api.onLeave(() => clearInterval(spTimer));
+      paintSpeeds();
+      el.append(h('div', { class: 'drain-box', style: 'margin-bottom:16px' }, h('h2', { text: t('spTitle') }), h('p', { class: 'help', style: 'margin:0 0 6px', text: t('spHelp') }), spStatus, spBox),
+        h('h2', { text: t('usbConnected') }), listBox, logBox);
       paintLog();
     }
   });

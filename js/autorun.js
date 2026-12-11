@@ -44,15 +44,20 @@
         let got = 0;
         for (;;) { const { done, value } = await reader.read(); if (done) break; got += value.length; ctx.progress(got / 1e7); }
         const mbps = (got * 8) / ((performance.now() - t0) / 1000) / 1e6;
-        set('internet', mbps > 0 ? 'pass' : null, { speed: mbps.toFixed(1) + ' Mbps' });
+        const sig = QFApp.qf && QFApp.qf.getWifiSignal ? await QFApp.qf.getWifiSignal().catch(() => null) : null;
+        set('internet', mbps > 0 ? 'pass' : null, Object.assign({ speed: mbps.toFixed(1) + ' Mbps' }, sig && sig.dbm != null ? { wifiSignal: sig.dbm + ' dBm' } : {}));
       } finally { clearInterval(watch); }
     },
-    async battery() {
+    async battery(ctx) {
       const b = await QFApp.qf.getBattery();
       if (!b.hasBattery) { if (QFApp.getResult('battery').status === 'pending') set('battery', 'na'); return; }
       const health = b.designedCapacity && b.maxCapacity ? Math.min(100, Math.round((b.maxCapacity / b.designedCapacity) * 100)) : null;
       set('battery', null, Object.assign({ level: b.percent + '%', charging: b.isCharging ? 'yes' : 'no' },
         health != null ? { health: health + '%' } : {}, b.cycleCount ? { cycles: String(b.cycleCount) } : {}));
+      if (QFApp.chargerCheck && !ctx.cancelled()) {
+        const d = await QFApp.chargerCheck((c, i) => ctx.progress((i + 1) / 10), ctx.cancelled);
+        if (d && d.plugged) { const { plugged, ...det } = d; set('battery', null, det); }
+      }
     },
     async speakers() { await QFApp.speakerSelfTest(); },
     async gpu(ctx) {
@@ -149,6 +154,11 @@
     }
     ar.stopped = ar.cancel; ar.finished = !ar.cancel; ar.running = false;
     QFApp.renderNav();
+    if (ar.finished) {
+      const n = st => ar.queue.filter(id => QFApp.getResult(id).status === st).length;
+      const parts = ['pass', 'warn', 'fail'].filter(st => n(st)).map(st => `${n(st)} ${t(st)}`);
+      QFApp.alertDone(t('autorunDone'), parts.join(', ') || t('autorunDone'));
+    }
     const s = QFApp.current(); if (s && ar.queue.includes(s.id)) QFApp.rerender();
     paint();
   }

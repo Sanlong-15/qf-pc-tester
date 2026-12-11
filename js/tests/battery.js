@@ -80,6 +80,59 @@
     return { el: h('div', { class: 'drain-box' }, h('h2', { text: t('drainTitle') }), status, h('div', { class: 'progress' }, prog), h('div', { class: 'row' }, startB, stopB)), stop: () => clearInterval(iv) };
   }
 
+  /** Charger check (desktop): 10 samples over 20 s while plugged in. Calls onTick(info) each sample; resolves details. */
+  async function chargerCheck(onTick, cancelled = () => false) {
+    const qf = QFApp.qf;
+    if (!qf || !qf.getCharger) return null;
+    const rates = []; let c = null;
+    for (let i = 0; i < 10; i++) {
+      if (cancelled()) return null;
+      c = await qf.getCharger().catch(() => null);
+      if (!c || !c.hasBattery) return null;
+      if (!c.plugged) { if (onTick) onTick(c, i); return { plugged: false }; }
+      if (c.rateW != null) rates.push(c.rateW);
+      if (onTick) onTick(c, i);
+      if (i < 9) await QFApp.sleep(2000);
+    }
+    const chk = window.QFLogic.chargeCheck({ plugged: true, pct: c.pct, ratesW: rates });
+    const best = rates.length ? Math.max(...rates) : null;
+    return Object.assign({ plugged: true }, c.adapterW ? { chargerW: c.adapterW + ' W' } : {}, best != null ? { chargeRateW: best.toFixed(1) + ' W' } : {},
+      chk ? { chargeCheck: chk } : {});
+  }
+  QFApp.chargerCheck = chargerCheck;
+
+  function chargerBox(api) {
+    const { t } = api;
+    const status = h('p', { class: 'help', style: 'margin:0' });
+    const vals = h('div', { class: 'row', style: 'gap:18px;margin:6px 0' });
+    let stop = false, running = false;
+    const go = async () => {
+      if (running) return;
+      running = true; btn.disabled = true;
+      status.className = 'help'; status.textContent = t('chgChecking');
+      const d = await chargerCheck((c, i) => {
+        vals.replaceChildren(
+          c.adapterW ? h('span', {}, t('chgAdapter') + ': ', h('strong', { text: c.adapterW + ' W' })) : '',
+          c.rateW != null ? h('span', {}, t('chgRate') + ': ', h('strong', { text: c.rateW.toFixed(1) + ' W' })) : '',
+          c.pct != null ? h('span', { text: c.pct + '%' }) : '');
+        if (c.plugged) status.textContent = t('chgChecking') + ` ${i + 1}/10`;
+      }, () => stop);
+      running = false; btn.disabled = false;
+      if (stop || !d) { if (!stop && !d) status.textContent = t('chgNA'); return; }
+      if (!d.plugged) { status.className = 'warn'; status.textContent = t('chgPlugIn'); return; }
+      const { plugged, ...det } = d;
+      api.setResult(null, det);
+      status.className = d.chargeCheck === 'none' ? 'err' : d.chargeCheck === 'slow' ? 'warn' : 'ok-msg';
+      status.textContent = t('chg_' + (d.chargeCheck || 'ok'));
+    };
+    const btn = h('button', { class: 'btn', type: 'button', onclick: go }, QFIcon('play'), t('chgStart'));
+    const prev = api.result().details;
+    if (prev.chargeCheck) { status.className = prev.chargeCheck === 'none' ? 'err' : prev.chargeCheck === 'slow' ? 'warn' : 'ok-msg'; status.textContent = t('chg_' + prev.chargeCheck); }
+    else setTimeout(go, 300);
+    return { el: h('div', { class: 'drain-box' }, h('h2', { text: t('chgTitle') }), h('p', { class: 'help', style: 'margin:0 0 6px', text: t('chgHelp') }), vals, status, h('div', { class: 'row', style: 'margin-top:8px' }, btn)),
+      stop: () => { stop = true; } };
+  }
+
   QFApp.registerTest({
     id: 'battery', titleKey: 'step_battery', helpKey: 'batHelp', allowNA: true,
     render(el, api) {
@@ -89,7 +142,9 @@
       const msg = h('div');
       const db = drainBox(t);
       api.onLeave(db.stop);
-      el.append(stats, msg, db.el);
+      const cb = qf && qf.getCharger ? chargerBox(api) : null;
+      if (cb) api.onLeave(cb.stop);
+      el.append(stats, msg, cb ? cb.el : '', db.el);
       const set = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
       let bm = null;
       const paint = () => {
