@@ -85,6 +85,9 @@
           t('retVisits', { n: m.visits }), ' · ', t('retLast', { d: new Date(last.date).toLocaleDateString(lang()),
             what: last.preset ? t('preset_' + last.preset) : '—', v: last.verdict ? t(last.verdict === 'warn' ? 'passWarn' : last.verdict) : '—' })));
         if (m.sameComputer) lines.push(h('div', {}, QFIcon('monitor'), ' ', t('retSameComputer')));
+        const w = window.QFLogic.warrantyFor(QFApp.history, { serial: (state.system || {}).serial, phone: c.phone });
+        if (w) lines.push(h('div', { class: w.active ? 'ok-text' : 'help', style: 'margin-top:2px' }, QFIcon('shield'), ' ',
+          t(w.active ? 'warActive' : 'warEnded', { d: new Date(w.until).toLocaleDateString(lang(), { day: 'numeric', month: 'short', year: 'numeric' }) })));
         const btns = h('div', { class: 'row', style: 'margin-top:8px' },
           last && (m.name !== c.customerName || m.phone !== c.phone) ? h('button', { class: 'btn primary', type: 'button', onclick: () => {
             c.customerName = m.name || c.customerName; c.phone = m.phone || c.phone; save(); api.rerender();
@@ -97,6 +100,41 @@
         type === 'textarea'
           ? h('textarea', { oninput: e => { c[key] = e.target.value; save(); } }, c[key] || '')
           : h('input', { type, value: c[key] || '', oninput: e => { c[key] = e.target.value; save(); if (key === 'phone' || key === 'ticket') checkReturning(); } }));
+
+      // Upgrade: what the customer paid for. The Memory and Storage results fail if less is installed.
+      const rejudge = () => ['memory', 'storage'].forEach(id => { const r = QFApp.getResult(id); if (r.details && Object.keys(r.details).length && !r.manual) QFApp.setResult(id, {}); });
+      const paidIn = key => h('label', { class: 'field' }, t(key),
+        h('input', { type: 'number', min: 0, step: 1, value: c[key] || '', placeholder: key === 'paidRam' ? '16' : '512',
+          oninput: e => { c[key] = e.target.value.trim(); save(); rejudge(); } }));
+      const showPaid = ['upgrade', 'full', 'water'].includes(QFApp.preset()) || c.paidRam || c.paidDisk;
+      const paidBox = showPaid ? h('div', { class: 'card' }, h('h2', { text: t('paidTitle') }), h('p', { class: 'help', style: 'margin:0 0 8px', text: t('paidHelp') }),
+        h('div', { class: 'grid2' }, paidIn('paidRam'), paidIn('paidDisk'))) : null;
+
+      // Parts and price (printed on the report as a receipt).
+      if (!Array.isArray(c.parts)) c.parts = [];
+      const shopI = QFApp.shopInfo();
+      const rate = +shopI.rielRate || 4100;
+      const priceBox = h('div', { class: 'card' });
+      const paintPrice = () => {
+        const tot = window.QFLogic.money({ parts: c.parts, labour: c.labour, rate });
+        const totalEl = h('p', { class: 'price-total' }, h('strong', { text: t('priceTotal') + ': $' + tot.totalUsd.toFixed(2) }),
+          h('span', { class: 'help', style: 'margin:0 0 0 10px', text: '៛ ' + tot.riel.toLocaleString('en-US') }));
+        const upd = () => { save(); const x = window.QFLogic.money({ parts: c.parts, labour: c.labour, rate });
+          totalEl.firstChild.textContent = t('priceTotal') + ': $' + x.totalUsd.toFixed(2); totalEl.lastChild.textContent = '៛ ' + x.riel.toLocaleString('en-US'); };
+        const rows = c.parts.map((p, i) => h('div', { class: 'part-row' },
+          h('input', { type: 'text', value: p.name || '', placeholder: t('partName'), oninput: e => { p.name = e.target.value; upd(); } }),
+          h('input', { type: 'number', min: 1, step: 1, value: p.qty || 1, title: t('partQty'), oninput: e => { p.qty = e.target.value; upd(); } }),
+          h('input', { type: 'number', min: 0, step: 0.5, value: p.usd || '', placeholder: 'USD', oninput: e => { p.usd = e.target.value; upd(); } }),
+          h('button', { class: 'btn ghost icon', type: 'button', title: t('tgRemove'), onclick: () => { c.parts.splice(i, 1); save(); paintPrice(); } }, QFIcon('trash'))));
+        priceBox.replaceChildren(h('h2', {}, QFIcon('receipt'), ' ', t('priceTitle')), h('p', { class: 'help', style: 'margin:0 0 8px', text: t('priceHelp') }),
+          rows.length ? h('div', { class: 'part-row head' }, h('span', { text: t('partName') }), h('span', { text: t('partQty') }), h('span', { text: t('partUsd') }), h('span')) : '',
+          ...rows,
+          h('div', { class: 'row', style: 'margin:8px 0' }, h('button', { class: 'btn', type: 'button', onclick: () => { c.parts.push({ name: '', qty: 1, usd: '' }); save(); paintPrice(); } }, QFIcon('plus'), t('partAdd')),
+            h('label', { class: 'field', style: 'flex-direction:row;align-items:center;gap:8px;margin:0' }, t('labour'),
+              h('input', { type: 'number', min: 0, step: 0.5, value: c.labour || '', placeholder: 'USD', style: 'width:110px', oninput: e => { c.labour = e.target.value; upd(); } }))),
+          totalEl);
+      };
+      paintPrice();
 
       const sysBox = h('dl', { class: 'kv' });
       const paintSys = () => {
@@ -135,6 +173,7 @@
         h('div', { class: 'card' }, h('div', { class: 'grid2' },
           field('customerName'), field('phone', 'tel'), field('ticket'), field('technician'),
           field('repairNotes', 'textarea', true))),
+        paidBox, priceBox,
         h('div', { class: 'card' }, h('h2', { text: t('systemInfo') }), sysBox));
 
       if (state.system && state.system.os) { paintSys(); checkReturning(); }

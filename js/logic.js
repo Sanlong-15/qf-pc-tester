@@ -172,9 +172,77 @@
     return [...rows.values()].map(r => {
       const last = r.report || r.intake;
       return Object.assign(r, { date: last.date, customer: last.customer || '', model: (r.report && r.report.model) || '', preset: last.preset || '',
-        tech: last.tech || '', status: !r.report ? 'waiting' : r.report.telegram === 'sent' ? 'sent' : 'tested', verdict: r.report ? r.report.verdict : null });
+        tech: last.tech || '', status: !r.report ? 'waiting' : r.report.readyAt ? 'ready' : r.report.telegram === 'sent' ? 'sent' : 'tested',
+        verdict: r.report ? r.report.verdict : null, totalUsd: r.report && r.report.totalUsd ? r.report.totalUsd : null });
     }).filter(r => (!from || r.date >= from) && (!to || r.date <= to) && (!tech || r.tech === tech))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+
+  // ---- 1.8.0 ----
+  /** Tests to retest: every result marked fail or warn. */
+  const retestIds = results => Object.entries(results || {}).filter(([, r]) => r && (r.status === 'fail' || r.status === 'warn')).map(([id]) => id);
+
+  /** Real battery capacity from a timed discharge. usedWh = energy measured from the discharge rate over time,
+      reportedWh = drop of the battery's own "energy left" reading, pctDrop = drop of the battery percent. */
+  function realCapacity({ pctDrop, usedWh, reportedWh, designWh } = {}) {
+    if (!(pctDrop >= 3) || !(usedWh > 0)) return { error: 'drop' };
+    const realWh = usedWh / (pctDrop / 100);
+    const ratio = designWh > 0 ? realWh / designWh : null;
+    const suspicious = reportedWh > 0 && Math.abs(usedWh - reportedWh) / usedWh > 0.25;
+    let status = ratio == null ? null : ratio < 0.6 ? 'fail' : ratio < 0.8 ? 'warn' : 'pass';
+    if (suspicious) status = worst(status || 'pass', 'warn');
+    return { realWh: Math.round(realWh * 10) / 10, pct: ratio == null ? null : Math.round(ratio * 100), suspicious, status };
+  }
+
+  /** Warranty end (ISO) from a report date and a number of days (0 or empty = no warranty). */
+  function warrantyUntil(date, days) {
+    const d = +days, t = new Date(date).getTime();
+    if (!(d > 0) || !Number.isFinite(t)) return null;
+    return new Date(t + d * 864e5).toISOString();
+  }
+  /** Latest report for this computer/customer and whether its warranty is still running at `now`. */
+  function warrantyFor(history, { serial, phone } = {}, now = Date.now()) {
+    const digits = x => String(x || '').replace(/\D/g, '');
+    const ph = digits(phone);
+    const hits = (Array.isArray(history) ? history : []).filter(e => e && e.kind !== 'intake' && e.warrantyUntil &&
+      ((serial && e.serial === serial) || (ph.length >= 6 && digits(e.phone) === ph)));
+    if (!hits.length) return null;
+    const last = hits.reduce((a, b) => (String(b.date) > String(a.date) ? b : a));
+    return { until: last.warrantyUntil, active: new Date(last.warrantyUntil).getTime() >= now, entry: last };
+  }
+  /** Warranties ending within `days` from now, soonest first. */
+  function warrantiesEnding(history, { days = 7, now = Date.now() } = {}) {
+    const end = now + days * 864e5;
+    return (Array.isArray(history) ? history : []).filter(e => e && e.kind !== 'intake' && e.warrantyUntil)
+      .filter(e => { const t = new Date(e.warrantyUntil).getTime(); return t >= now && t <= end; })
+      .sort((a, b) => String(a.warrantyUntil).localeCompare(String(b.warrantyUntil)));
+  }
+
+  /** Parts + labour total in USD, and in riel rounded to 100. */
+  function money({ parts = [], labour = 0, rate = 4100 } = {}) {
+    const n = v => { const x = parseFloat(v); return Number.isFinite(x) && x > 0 ? x : 0; };
+    const totalUsd = Math.round((parts.reduce((s, p) => s + n(p.qty || 1) * n(p.usd), 0) + n(labour)) * 100) / 100;
+    return { totalUsd, riel: Math.round(totalUsd * n(rate) / 100) * 100 };
+  }
+
+  /** CSV text (UTF-8 BOM so Excel shows Khmer). Cells starting with = + - @ get a ' so Excel does not run them. */
+  function toCsv(rows) {
+    const cell = v => {
+      let s = v == null ? '' : String(v);
+      const formula = /^[=+\-@]/.test(s);
+      if (formula) s = "'" + s;
+      return formula || /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    return '﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  /** What a testing laptop sends to the shop screen: short fields only, no phone or serial. */
+  function livePayload(o = {}) {
+    const s = (v, n = 60) => String(v == null ? '' : v).slice(0, n);
+    const i = v => (Number.isFinite(+v) ? Math.max(0, Math.min(999, Math.round(+v))) : 0);
+    return { id: s(o.id, 40), ticket: s(o.ticket, 64), firstName: s(String(o.name || '').trim().split(/\s+/)[0], 40), model: s(o.model), tech: s(o.tech, 40),
+      preset: s(o.preset, 20), step: s(o.step, 40), done: i(o.done), total: i(o.total), pass: i(o.pass), warn: i(o.warn), fail: i(o.fail),
+      failed: (Array.isArray(o.failed) ? o.failed : []).slice(0, 12).map(x => s(x, 40)), running: !!o.running };
   }
 
   /** Automatic result from a test's details. null = no opinion (not enough data). */
@@ -190,9 +258,12 @@
         if (d.chargeCheck) r = worst(r, d.chargeCheck === 'none' ? 'fail' : d.chargeCheck === 'slow' ? 'warn' : 'pass');
         const cw = num(d.chargerW);
         if (cw != null && ctx.usualCharger && cw < ctx.usualCharger * 0.75) r = worst(r || 'pass', 'warn');
+        if (d.capStatus) r = worst(r || 'pass', d.capStatus);
         return r;
       }
       case 'storage': {
+        const paid = num(ctx.paidDisk), size = num(d.size);
+        if (paid > 0 && size != null && size < paid * 0.93) return 'fail';
         const parts = String(d.health || '').split(';').map(x => x.split(':').pop().trim()).filter(Boolean);
         const ok = x => /^ok$/i.test(x);   // macOS reports "OK", Windows "Ok"
         if (parts.some(x => !ok(x) && x !== '—')) return 'fail';
@@ -212,6 +283,7 @@
       }
       case 'webcam': return d.camCheck ? (d.camCheck === 'ok' ? 'pass' : 'warn') : null;
       case 'cooling': {
+        if (d.shutdown) return 'fail';
         const dr = num(d.drop);
         if (dr == null) return null;
         return worst(dr > 25 ? 'fail' : 'pass', temp(d.maxTemp));
@@ -223,7 +295,11 @@
         if (!(fp > 0)) return null;   // no frames counted: nothing to judge
         return worst(worst((fz || 0) > 0 || (dr != null && dr > 30) ? 'fail' : 'pass', temp(d.gpuTemp)), slower(fp, ctx.usual) ? 'warn' : null);
       }
-      case 'memory': { const e = num(d.errors); return e == null ? null : e > 0 ? 'fail' : 'pass'; }
+      case 'memory': {
+        const paid = num(ctx.paidRam), inst = num(d.installed);
+        if (paid > 0 && inst != null && inst < paid * 0.9) return 'fail';
+        const e = num(d.errors); return e == null ? null : e > 0 ? 'fail' : 'pass';
+      }
       case 'keyboard': {
         if (d.chatter) return 'fail';
         const m = /(\d+)\/(\d+)/.exec(d.pressed || '');
@@ -307,5 +383,5 @@
     return Math.round(n / 1024 ** 2) + ' MB';
   }
 
-  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch, safeTicketId, ticketPayload, parseTicket, keyWatch, chargeCheck, usbClass, wifiDbm, shopWifi, techStats, dailyRows };
+  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch, safeTicketId, ticketPayload, parseTicket, keyWatch, chargeCheck, usbClass, wifiDbm, shopWifi, techStats, dailyRows, retestIds, realCapacity, warrantyUntil, warrantyFor, warrantiesEnding, money, toCsv, livePayload };
 });

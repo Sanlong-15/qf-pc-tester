@@ -20,6 +20,8 @@
       set('cpu', score > 0 ? 'pass' : null, { score: String(score), perThread: String(Math.round(score / n)), threads: String(n) });
     },
     async memory(ctx) {
+      const m = QFApp.qf && QFApp.qf.getMemory ? await QFApp.qf.getMemory().catch(() => null) : null;
+      if (m && m.total) set('memory', null, { installed: L.formatBytes(m.total) });
       const r = await QFApp.memTest(1024 * 1024 * 1024, ctx.progress, ctx.cancelled);
       if (!r) return;
       set('memory', r.errors ? 'fail' : (r.tested > 0 ? 'pass' : null), { tested: L.formatBytes(r.tested), errors: String(r.errors) });
@@ -28,7 +30,7 @@
       const qf = QFApp.qf;
       const list = await qf.getDiskHealth().catch(() => []);
       const health = list.map(d => `${d.name || d.type}: ${d.smart || '—'}`).join('; ');
-      set('storage', list.some(d => d.smart && !/^ok$/i.test(d.smart)) ? 'fail' : null, health ? { health } : null);
+      set('storage', list.some(d => d.smart && !/^ok$/i.test(d.smart)) ? 'fail' : null, health ? { health, size: Math.round(list.reduce((a, d) => a + (d.size || 0), 0) / 1e9) + ' GB' } : null);
       ctx.progress(0.2);
       if (ctx.cancelled()) return;
       const r = await qf.diskSpeedTest();
@@ -95,10 +97,11 @@
         load: '×' + passes, gpuTemp: maxTemp == null ? '—' : Math.round(maxTemp) + ' °C', renderer: G.renderer() || '' });
     },
     async cooling(ctx) {
-      const total = QFApp.coolSecs(), perf = [];
-      let bucket = [], maxTemp = null;
+      const total = QFApp.coolSecs(), perf = [], samples = [];
+      let bucket = [], maxTemp = null, lastTemp = null;
       const stop = QFApp.cpuLoad.startLoad(QFApp.cpuLoad.threads(), r => bucket.push(r));
       const t0 = Date.now();
+      QFApp.stress.start('cpu', total);
       try {
         while ((Date.now() - t0) / 1000 < total) {
           await QFApp.sleep(1000);
@@ -106,13 +109,19 @@
           if (bucket.length) perf.push(bucket.reduce((a, b) => a + b, 0) / bucket.length);
           bucket = [];
           ctx.progress((Date.now() - t0) / 1000 / total);
-          if (QFApp.qf && perf.length % 2 === 0) QFApp.qf.getSensors().then(s => { const v = L.cleanTemp(s.cpuTemp); if (v != null) maxTemp = Math.max(maxTemp || 0, v); }).catch(() => {});
+          if (QFApp.qf && perf.length % 2 === 0) QFApp.qf.getSensors().then(s => { const v = L.cleanTemp(s.cpuTemp); lastTemp = v; if (v != null) maxTemp = Math.max(maxTemp || 0, v); }).catch(() => {});
+          const el = Math.round((Date.now() - t0) / 1000);
+          if (el % 5 === 0 && perf.length) {
+            const base = perf.slice(0, Math.max(1, Math.round(perf.length * 0.1))), b = base.reduce((a, x) => a + x, 0) / base.length;
+            samples.push({ s: el, temp: lastTemp == null ? null : Math.round(lastTemp), perf: Math.round((perf[perf.length - 1] / b) * 100), fps: null });
+            QFApp.stress.beat();
+          }
         }
-      } finally { stop(); }
+      } finally { stop(); QFApp.stress.clear(); }
       if (perf.length < total * 0.9) { ar.notDone.push('cooling'); return; }   // timers slowed down: not a valid run
       const ev = L.evaluateCooling({ samples: perf, maxTemp });
       set('cooling', ev.status, { duration: perf.length + ' s', drop: ev.dropPct == null ? '—' : ev.dropPct.toFixed(0) + '%',
-        maxTemp: maxTemp == null ? '—' : Math.round(maxTemp) + ' °C' });
+        maxTemp: maxTemp == null ? '—' : Math.round(maxTemp) + ' °C', stressMode: QFApp.QFStressName('cpu'), _graph: JSON.stringify(samples) });
     }
   };
   const NEEDS_DESKTOP = ['storage', 'battery'];
@@ -135,9 +144,11 @@
   const blocks = id => ar.running && ar.queue.indexOf(id) >= ar.index;
   const rerenderIf = id => { const s = QFApp.current(); if (s && s.id === id) QFApp.rerender(); };
 
-  async function start() {
+  /** only = optional list of test ids (Retest failed); otherwise every test this repair type would auto-run. */
+  async function start(only) {
     if (ar.running) return;
-    Object.assign(ar, { notDone: [], queue: plan(), index: 0, progress: 0, cancel: false, finished: false, stopped: false, byHand: byHand() });
+    const q = Array.isArray(only) ? plan().filter(id => only.includes(id)) : plan();
+    Object.assign(ar, { notDone: [], queue: q, index: 0, progress: 0, cancel: false, finished: false, stopped: false, byHand: byHand() });
     ar.running = ar.queue.length > 0;
     QFApp.renderNav();
     paint();
@@ -158,6 +169,7 @@
       const n = st => ar.queue.filter(id => QFApp.getResult(id).status === st).length;
       const parts = ['pass', 'warn', 'fail'].filter(st => n(st)).map(st => `${n(st)} ${t(st)}`);
       QFApp.alertDone(t('autorunDone'), parts.join(', ') || t('autorunDone'));
+      if (QFApp.sayKey) setTimeout(() => QFApp.sayKey(n('fail') ? 'sayAutorunFail' : 'sayAutorunDone', { n: n('fail') }), 900);
     }
     const s = QFApp.current(); if (s && ar.queue.includes(s.id)) QFApp.rerender();
     paint();

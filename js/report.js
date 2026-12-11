@@ -10,7 +10,7 @@
     vsUsual: 'repUsual', model: 'model', runtime: 'batRuntime', drain: 'batDrain', wear: 'stoWear', hours: 'stoHours', readErrors: 'stoReadErr',
     problems: 'drvProblems', activated: 'drvActivated', camCheck: 'camCheck', selfTest: 'spkSelfTest',
     chargerW: 'chgAdapter', chargeRateW: 'chgRate', chargeCheck: 'chgResult', wifiSignal: 'netSignal', found: 'btFoundLbl', ports: 'spTitle',
-    layout: 'kbLayout', chatter: 'kbChatterLbl', stuck: 'kbStuckLbl', resolution: 'camRes'
+    layout: 'kbLayout', size: 'stoSize', realWh: 'capReal', capPct: 'capPctLbl', capSuspect: 'capSuspectLbl', stressMode: 'stressMode', shutdown: 'stressShutdown', chatter: 'kbChatterLbl', stuck: 'kbStuckLbl', resolution: 'camRes'
   };
 
   /** QR code (SVG, drawn offline) + caption. Returns null if the link cannot be encoded. */
@@ -40,9 +40,9 @@
         if (!key) return k;
         return key === 'kbPressed' ? t('step_keyboard') : t(key);
       };
-      const VALUE_KEYS = { camCheck: 'cam_', activated: 'yn_', chargeCheck: 'chgv_' };
+      const VALUE_KEYS = { camCheck: 'cam_', activated: 'yn_', chargeCheck: 'chgv_', capSuspect: 'yn_', shutdown: 'yn_' };
       const val = (k, v) => (VALUE_KEYS[k] ? t(VALUE_KEYS[k] + v) : v);
-      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList' && k !== 'portsSlow')
+      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList' && k !== 'portsSlow' && k !== 'capStatus')
         .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k, id)}: ${val(k, v)}`)).join(' · ');
       const before = state.before && state.before.results ? state.before : null;
 
@@ -92,7 +92,7 @@
           const wf = window.QFLogic.wifiDbm(((results.internet || {}).details || {}).wifiSignal); if (wf != null) scores.wifi = wf;
           const cw = QFApp.num(((results.battery || {}).details || {}).chargerW); if (cw != null) scores.chargerW = cw;
           const f = await qf.savePdf(fileName(), { ticket: c.ticket, customer: c.customerName, phone: c.phone, preset: QFApp.preset(),
-            verdict, model: sys.model, serial: sys.serial, tech: c.technician, scores });
+            verdict, model: sys.model, serial: sys.serial, tech: c.technician, scores, warrantyUntil: wUntil, totalUsd: money.totalUsd });
           saveMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('savedTo', { file: f.name }), ' ',
             h('button', { class: 'btn', type: 'button', onclick: () => qf.showReport(f.name) }, QFIcon('folder'), t('showInFolder'))));
           lastSaved = f.name;
@@ -138,6 +138,43 @@
       };
       const tgBtn = h('button', { class: 'btn big', type: 'button', hidden: true, onclick: () => sendTelegram(false) }, QFIcon('send'), t('tgSend'));
       if (qf && qf.tgInfo) qf.tgInfo().then(i => { tg.info = i; tgBtn.hidden = !i.set; }).catch(() => {});
+      // 1.8.0: warranty end, price, paid-for check, "ready to pick up" message
+      const lang = QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB';
+      const wDays = +info.warrantyDays || 0;
+      const wUntil = L.warrantyUntil(new Date().toISOString(), wDays);
+      const parts = (Array.isArray(c.parts) ? c.parts : []).filter(p => (p.name || '').trim() || +p.usd > 0);
+      const money = L.money({ parts, labour: c.labour, rate: +info.rielRate || 4100 });
+      const usd = v => '$' + (Math.round(v * 100) / 100).toFixed(2);
+      const priceTable = parts.length || +c.labour > 0 ? h('div', { class: 'price-block' }, h('h3', { text: t('priceTitle') }),
+        h('table', { class: 'results' },
+          h('tr', {}, h('th', { text: t('partName') }), h('th', { text: t('partQty') }), h('th', { text: t('partUsd') }), h('th', { text: t('priceLine') })),
+          parts.map(p => { const q = +p.qty > 0 ? +p.qty : 1, u = +p.usd > 0 ? +p.usd : 0;
+            return h('tr', {}, h('td', { text: p.name || '—' }), h('td', { text: String(q) }), h('td', { text: usd(u) }), h('td', { text: usd(q * u) })); }),
+          +c.labour > 0 ? h('tr', {}, h('td', { text: t('labour') }), h('td', { text: '' }), h('td', { text: '' }), h('td', { text: usd(+c.labour) })) : '',
+          h('tr', { class: 'total' }, h('th', { text: t('priceTotal') }), h('td', { text: '' }), h('td', { text: '' }),
+            h('th', { text: `${usd(money.totalUsd)}  ·  ៛${money.riel.toLocaleString('en-US')}` })))) : null;
+      const paid = c.paidRam || c.paidDisk ? (() => {
+        const ramFound = ((results.memory || {}).details || {}).installed || sys.ram || '—';
+        const diskFound = ((results.storage || {}).details || {}).size || sys.disk || '—';
+        const row = (k, p, f, bad) => h('tr', {}, h('th', { text: t(k) }), h('td', { text: p + ' GB' }), h('td', { class: bad ? 'bad-text' : '', text: f }));
+        return h('table', { class: 'paid-table' }, h('tr', {}, h('th', { text: t('paidTitle') }), h('th', { text: t('paidCol') }), h('th', { text: t('foundCol') })),
+          c.paidRam ? row('paidRam', c.paidRam, ramFound, QFApp.num(ramFound) != null && QFApp.num(ramFound) < +c.paidRam * 0.9) : '',
+          c.paidDisk ? row('paidDisk', c.paidDisk, diskFound, QFApp.num(diskFound) != null && QFApp.num(diskFound) < +c.paidDisk * 0.93) : '');
+      })() : null;
+      const graph = results.cooling && results.cooling.details && results.cooling.details._graph && QFApp.stress
+        ? QFApp.stress.svg(JSON.parse(results.cooling.details._graph), t) : '';
+      const readyMsg = h('div', { class: 'no-print' });
+      const readyBtn = h('button', { class: 'btn big', type: 'button', hidden: true, onclick: async () => {
+        readyMsg.replaceChildren();
+        readyBtn.disabled = true;
+        try {
+          const r = await QFApp.sendReady(c.ticket, { name: c.customerName, totalUsd: money.totalUsd });
+          if (r) readyMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('readySent', { name: r.name || c.customerName || c.ticket })));
+        } catch (e) { readyMsg.append(h('div', { class: 'err', text: t('tgSendFailed', { err: cleanErr(e) }) })); }
+        readyBtn.disabled = false;
+      } }, QFIcon('send'), t('readyBtn'));
+      if (qf && qf.tgLink && c.ticket) qf.tgInfo().then(i => i.set ? qf.tgLink(c.ticket) : null).then(l => { if (l && l.linked) readyBtn.hidden = false; }).catch(() => {});
+
       const kvRows = pairs => pairs.filter(([, v]) => v).map(([k, v]) => h('tr', {}, h('th', { style: 'width:38%', text: t(k) }), h('td', { text: v })));
 
       el.append(...[
@@ -145,6 +182,7 @@
           qf && qf.savePdf ? h('button', { class: 'btn primary big', type: 'button', onclick: e => savePdf(e.currentTarget) }, QFIcon('save'), t('savePdf')) : null,
           h('button', { class: 'btn big' + (qf && qf.savePdf ? '' : ' primary'), type: 'button', onclick: () => window.print() }, QFIcon('printer'), t(qf && qf.savePdf ? 'printOnly' : 'print')),
           qf && qf.tgInfo ? tgBtn : null,
+          qf && qf.tgReady ? readyBtn : null,
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn big', type: 'button', title: t('beforeHelp'), onclick: () => {
             if (!confirm(t('beforeConfirm'))) return;
@@ -154,7 +192,7 @@
           } }, QFIcon('restart'), t('saveBefore'))),
         before ? h('div', { class: 'ok-msg no-print', style: 'max-width:820px;margin-bottom:12px' }, QFIcon('check'), ' ',
           t('beforeSaved', { d: new Date(before.date).toLocaleString(QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB') })) : null,
-        saveMsg, tgMsg,
+        saveMsg, tgMsg, readyMsg,
         info.name ? null : h('div', { class: 'warn no-print', style: 'max-width:820px;margin-bottom:12px' }, t('setShopHint'), ' ',
           h('button', { class: 'btn', type: 'button', onclick: QFApp.openSettings }, QFIcon('settings'), t('settingsTitle'))),
         h('div', { class: 'report' },
@@ -185,11 +223,20 @@
                 h('td', { text: t(s.titleKey) }),
                 before ? h('td', { class: 'before-cell' }, b ? [h('span', { class: 'chip ' + b.status, text: t(b.status) }),
                   h('div', { class: 'bdet', text: detailText(b, s.id) })] : '—') : null,
-                h('td', {}, h('span', { class: 'chip ' + r.status, text: t(r.status) })),
+                h('td', {}, h('span', { class: 'chip ' + r.status, text: t(r.status) }),
+                  r.previous ? h('div', { class: 'was', text: t('wasBefore', { s: t(r.previous.status), d: new Date(r.previous.at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) }) }) : null),
                 h('td', { text: detailText(r, s.id) }),
                 h('td', { text: r.note || '' }));
             })),
-          info.warranty ? h('div', { class: 'warranty' }, h('strong', { text: t('warrantyTitle') + ': ' }), info.warranty) : null,
+          paid,
+          graph ? h('div', { class: 'graph-block' }, h('h3', { text: t('stressGraph') }), h('div', { html: graph }),
+            h('div', { class: 'help' }, h('span', { class: 'legend' }, h('i', { style: 'background:#d0342c' }), t('coolTemp')),
+              h('span', { class: 'legend' }, h('i', { style: 'background:#1640b0' }), t('coolPerf')),
+              h('span', { class: 'legend' }, h('i', { style: 'background:#1f8a4c' }), 'FPS'))) : null,
+          priceTable,
+          info.warranty || wUntil ? h('div', { class: 'warranty' }, h('strong', { text: t('warrantyTitle') + ': ' }),
+            wUntil ? t('warUntil', { d: new Date(wUntil).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }) }) + (info.warranty ? ' · ' : '') : '',
+            info.warranty || '') : null,
           h('div', { class: 'sigs' + (info.qr ? ' with-qr' : '') }, h('div', { class: 'sig', text: t('sigTech') }), h('div', { class: 'sig', text: t('sigCustomer') }),
             info.qr ? qrBox(info.qr) : null),
           h('div', { class: 'foot', text: t('reportFooter') })),

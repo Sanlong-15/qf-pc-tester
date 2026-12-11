@@ -23,7 +23,7 @@
         disks.append(tbl);
         const health = list.map(d => `${d.name || d.type}: ${d.smart || "—"}`).join('; ');
         const bad = list.some(d => d.smart && !/^ok$/i.test(d.smart));
-        api.setResult(bad ? 'fail' : null, { health });
+        api.setResult(bad ? 'fail' : null, Object.assign({ health }, list.length ? { size: Math.round(list.reduce((a, d) => a + (d.size || 0), 0) / 1e9) + ' GB' } : {}));
       }).catch(e => { disks.textContent = t('na') + ' (' + e.message + ')'; });
 
       // Wear / power-on hours / read errors (Windows counters). Worst disk goes into the result.

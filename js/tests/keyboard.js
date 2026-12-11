@@ -93,7 +93,14 @@
         const det = { pressed: `${hit}/${ALL.size}` + (extra.size ? ` (+${extra.size})` : ''), layout: t('kbl_' + brand) + (numpad ? ' + ' + t('kbNumpad') : ''),
           chatter: names(r.chatter), stuck: names(r.stuck) };
         const sig = JSON.stringify(det);
-        if (sig !== lastSig) { lastSig = sig; api.setResult(null, det); }
+        if (sig !== lastSig) {
+          lastSig = sig;
+          const before = api.result();
+          api.setResult(null, det);
+          const after = api.result();
+          // every key pressed, no double-typing or stuck key: passes by itself (never over a hand-marked result)
+          if (!before.manual && before.status !== 'pass' && after.status === 'pass' && QFApp.afterPass) QFApp.afterPass('keyboard', true);
+        }
         const held = watch.held(performance.now());
         Object.keys(keys).forEach(c => keys[c].classList.toggle('held', held.includes(c)));
         alertBox.replaceChildren(

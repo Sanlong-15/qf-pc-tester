@@ -133,6 +133,59 @@
       stop: () => { stop = true; } };
   }
 
+  /** Real capacity (desktop): 15 min on battery under a fixed load. Measured energy (discharge rate × time) against
+      the battery's own reading shows the real Wh and catches batteries that report wrong numbers. */
+  function capacityBox(api) {
+    const { t, qf } = api;
+    const L = window.QFLogic;
+    const SECS = Math.max(60, +localStorage.getItem('qf.capSecs') || 900);
+    const status = h('p', { class: 'help', style: 'margin:0' });
+    const prog = h('i');
+    let stop = null, run = false;
+    const end = () => { run = false; if (stop) { stop(); stop = null; } btn.hidden = false; stopBtn.hidden = true; };
+    const go = async () => {
+      const e0 = await qf.getBatteryEnergy().catch(() => null);
+      if (!e0 || !e0.hasBattery || e0.remainingWh == null) { status.className = 'warn'; status.textContent = t('chgNA'); return; }
+      if (e0.plugged) { status.className = 'warn'; status.textContent = t('capUnplug'); return; }
+      run = true; btn.hidden = true; stopBtn.hidden = false; status.className = 'help';
+      const n = Math.max(2, Math.floor(QFApp.cpuLoad.threads() / 2));
+      stop = QFApp.cpuLoad.startLoad(n, () => {});
+      let used = 0, last = Date.now(), lastE = e0;
+      const t0 = Date.now();
+      while (run && (Date.now() - t0) / 1000 < SECS) {
+        await QFApp.sleep(5000);
+        if (!run) return;
+        const e = await qf.getBatteryEnergy().catch(() => null);
+        if (!e) continue;
+        if (e.plugged) { end(); status.className = 'warn'; status.textContent = t('capPlugged'); return; }
+        const now = Date.now();
+        if (e.rateW != null) used += e.rateW * ((now - last) / 3600000);
+        last = now; lastE = e;
+        const left = Math.max(0, Math.ceil((SECS - (now - t0) / 1000) / 60));
+        prog.style.width = Math.min(100, ((now - t0) / 1000 / SECS) * 100) + '%';
+        status.textContent = t('capRunning', { m: left, w: e.rateW != null ? e.rateW.toFixed(1) : '—' });
+      }
+      if (!run) return;
+      end();
+      const reported = e0.remainingWh - lastE.remainingWh;
+      const full = e0.fullWh || lastE.fullWh;
+      const pctDrop = full ? (reported / full) * 100 : (e0.pct - lastE.pct);
+      const r = L.realCapacity({ pctDrop, usedWh: used > 0 ? used : reported, reportedWh: used > 0 ? reported : null, designWh: e0.designWh });
+      if (r.error) { status.className = 'warn'; status.textContent = t('capNoDrop'); return; }
+      api.setResult(null, Object.assign({ realWh: r.realWh + ' Wh' }, r.pct != null ? { capPct: r.pct + '%' } : {},
+        r.status ? { capStatus: r.status } : {}, { capSuspect: r.suspicious ? 'yes' : '' }));
+      status.className = r.status === 'fail' ? 'err' : r.status === 'warn' ? 'warn' : 'ok-msg';
+      status.textContent = t('capDone', { wh: r.realWh, p: r.pct == null ? '—' : r.pct }) + (r.suspicious ? ' ' + t('capSuspectMsg') : '');
+    };
+    const btn = h('button', { class: 'btn', type: 'button', onclick: go }, QFIcon('play'), t('capStart', { m: Math.round(SECS / 60) }));
+    const stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => { end(); status.textContent = t('coolStopped'); } }, QFIcon('stop'), t('stop'));
+    const prev = api.result().details;
+    if (prev.realWh) { status.className = prev.capStatus === 'fail' ? 'err' : prev.capStatus === 'warn' ? 'warn' : 'ok-msg';
+      status.textContent = t('capDone', { wh: QFApp.num(prev.realWh), p: prev.capPct ? QFApp.num(prev.capPct) : '—' }) + (prev.capSuspect === 'yes' ? ' ' + t('capSuspectMsg') : ''); }
+    return { el: h('div', { class: 'drain-box' }, h('h2', { text: t('capTitle') }), h('p', { class: 'help', style: 'margin:0 0 6px', text: t('capHelp') }),
+      h('div', { class: 'progress' }, prog), status, h('div', { class: 'row', style: 'margin-top:8px' }, btn, stopBtn)), stop: end };
+  }
+
   QFApp.registerTest({
     id: 'battery', titleKey: 'step_battery', helpKey: 'batHelp', allowNA: true,
     render(el, api) {
@@ -144,7 +197,9 @@
       api.onLeave(db.stop);
       const cb = qf && qf.getCharger ? chargerBox(api) : null;
       if (cb) api.onLeave(cb.stop);
-      el.append(stats, msg, cb ? cb.el : '', db.el);
+      const cap = qf && qf.getBatteryEnergy ? capacityBox(api) : null;
+      if (cap) api.onLeave(cap.stop);
+      el.append(stats, msg, cb ? cb.el : '', cap ? cap.el : '', db.el);
       const set = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
       let bm = null;
       const paint = () => {

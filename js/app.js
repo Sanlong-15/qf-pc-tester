@@ -88,7 +88,8 @@
     if (!patch.manual && !old.manual) {
       const model = state.system && state.system.model;
       const auto = L.judge(id, r.details, { touchScreen: navigator.maxTouchPoints > 0, usual: ui && ui.usual,
-        usualCharger: id === 'battery' ? L.usualFor(history, model, 'chargerW') : null, shopWifi: id === 'internet' ? L.shopWifi(history) : null });
+        usualCharger: id === 'battery' ? L.usualFor(history, model, 'chargerW') : null, shopWifi: id === 'internet' ? L.shopWifi(history) : null,
+        paidRam: (state.customer || {}).paidRam, paidDisk: (state.customer || {}).paidDisk });
       if (auto) r.status = L.worst(patch.status || null, auto);
     }
     state.results[id] = r;
@@ -97,6 +98,9 @@
     paintUsual(id);
     const bar = document.querySelector('.result-bar');
     if (bar && bar.dataset.id === id) bar.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('on', b.dataset.s === r.status));
+    const QA = window.QFApp;
+    if (patch.manual && patch.status === 'pass' && old.status !== 'pass' && QA.afterPass) QA.afterPass(id, false);
+    if (QA.liveSoon) QA.liveSoon();
   }
 
   const preset = () => L.presetOf(state);
@@ -120,7 +124,12 @@
         h('b', { text: Math.round((done / Math.max(1, tests.length)) * 100) + '%' })),
       h('div', { class: 'progress' }, h('i', { style: `width:${(done / Math.max(1, tests.length)) * 100}%` })),
       window.QFApp.autorun ? h('button', { class: 'btn autorun-btn', type: 'button', title: t('autorunHelp'),
-        disabled: window.QFApp.autorun.state.running, onclick: () => window.QFApp.autorun.start() }, QFIcon('play'), t('autorun')) : null));
+        disabled: window.QFApp.autorun.state.running, onclick: () => window.QFApp.autorun.start() }, QFIcon('play'), t('autorun')) : null,
+      (() => {
+        const n = window.QFApp.retestable ? window.QFApp.retestable().length : 0;
+        return n ? h('button', { class: 'btn retest-btn', type: 'button', title: t('retestHelp'), disabled: !!(window.QFApp.autorun && window.QFApp.autorun.state.running),
+          onclick: () => window.QFApp.retestFailed() }, QFIcon('restart'), t('retestFailed', { n })) : null;
+      })()));
     let lastGroup = null;
     list.forEach((s, i) => {
       const g = s.kind === 'test' ? (GROUPS[s.id] || 'grp_hardware') : null;
@@ -214,10 +223,11 @@
     }
     if (s.kind !== 'report') main.append(actionBar(s));
     window.scrollTo(0, 0);
+    if (window.QFApp.onPage) window.QFApp.onPage(s);
   }
 
   // Shop details (typed once in Settings, shown on every report)
-  const SHOP_FIELDS = ['name', 'address', 'phone', 'social', 'qr', 'warranty'];
+  const SHOP_FIELDS = ['name', 'address', 'phone', 'social', 'qr', 'warranty', 'warrantyDays', 'rielRate'];
   function shopInfo() {
     let s = {};
     try { s = JSON.parse(localStorage.getItem('qf.shopInfo') || '{}') || {}; } catch (e) { s = {}; }
@@ -233,6 +243,8 @@
       inputs[k] = k === 'warranty' ? h('textarea', Object.assign({ rows: 3 }, opts)) : h('input', Object.assign({ type: 'text' }, opts));
       if (k === 'warranty') inputs[k].value = cur[k] || '';
       if (k === 'qr') inputs[k].type = 'url';
+      if (k === 'warrantyDays' || k === 'rielRate') Object.assign(inputs[k], { type: 'number', min: 0, step: k === 'rielRate' ? 10 : 1,
+        value: cur[k] || (k === 'rielRate' ? '4100' : '30') });
       return h('label', { class: 'field' + (k === 'warranty' || k === 'address' || k === 'qr' ? ' wide' : '') }, t('shop_' + k), inputs[k]);
     };
     const close = () => dlg.close();
@@ -252,7 +264,27 @@
     }
     // Auto-start Auto-run (both versions) and the shop's Telegram bot (desktop only; the token stays in the main process).
     const autoStart = h('input', { type: 'checkbox' }); autoStart.checked = localStorage.getItem('qf.autoStart') !== 'off';
-    const autoBox = h('label', { class: 'check-line', style: 'margin-top:12px' }, autoStart, ' ', t('autoStartSetting'));
+    const autoNext = h('input', { type: 'checkbox' }); autoNext.checked = localStorage.getItem('qf.autoNext') !== 'off';
+    const voice = h('input', { type: 'checkbox' }); voice.checked = localStorage.getItem('qf.voice') !== 'off';
+    const vi = window.QFApp.voiceInfo ? window.QFApp.voiceInfo() : { ok: false };
+    const autoBox = h('div', { style: 'margin-top:12px' },
+      h('label', { class: 'check-line' }, autoStart, ' ', t('autoStartSetting')),
+      h('label', { class: 'check-line', style: 'margin-top:6px' }, autoNext, ' ', t('autoNextSetting')),
+      h('div', { class: 'row', style: 'margin-top:6px' }, h('label', { class: 'check-line' }, voice, ' ', t('voiceSetting')),
+        h('button', { class: 'btn', type: 'button', onclick: () => window.QFApp.sayKey('say_keyboard', null, true) }, QFIcon('volume'), t('voiceTest')),
+        h('span', { class: 'help', style: 'margin:0', text: !vi.ok ? t('voiceNone') : vi.km ? t('voiceKm') : QFI18n.getLang() === 'km' ? t('voiceNoKm') : t('voiceEn') })));
+    // Live view (desktop): this computer can be the shop screen that shows every laptop being tested on the same Wi-Fi.
+    let liveBox = null, liveChk = null;
+    if (qf && qf.liveInfo) {
+      liveChk = h('input', { type: 'checkbox' });
+      const ls = h('p', { class: 'help', style: 'margin:6px 0 0' });
+      liveBox = h('div', { class: 'card', style: 'margin-top:12px;padding:12px 14px' },
+        h('label', { class: 'check-line' }, liveChk, ' ', h('strong', { text: t('liveShopSetting') })), h('p', { class: 'help', style: 'margin:4px 0 0', text: t('liveShopHelp') }), ls);
+      qf.liveInfo().then(i => {
+        liveChk.checked = i.shop;
+        ls.textContent = i.shop ? (i.error ? t('liveErr', { err: i.error }) : t('liveServing')) : i.heard ? t('liveHeard', { name: i.heard }) : t('liveNone');
+      }).catch(() => liveBox.remove());
+    }
     let tgBox = null;
     if (qf && qf.tgInfo) {
       tgBox = h('div', { class: 'card', style: 'margin-top:12px;padding:12px 14px' });
@@ -283,8 +315,12 @@
     dlg.replaceChildren(h('form', { method: 'dialog', novalidate: true, onsubmit: async e => {
       e.preventDefault();
       localStorage.setItem('qf.autoStart', autoStart.checked ? 'on' : 'off');
+      localStorage.setItem('qf.autoNext', autoNext.checked ? 'on' : 'off');
+      localStorage.setItem('qf.voice', voice.checked ? 'on' : 'off');
+      if (!voice.checked && window.speechSynthesis) speechSynthesis.cancel();
       const out = {};
       SHOP_FIELDS.forEach(k => { const v = inputs[k].value.trim(); if (v) out[k] = v; });
+      if (liveChk) await qf.liveSetShop(liveChk.checked, out.name || '').catch(() => {});
       if (out.qr && !/^https?:\/\/\S+$/i.test(out.qr)) { qrErr.textContent = t('qrBad'); inputs.qr.focus(); return; }
       localStorage.setItem('qf.shopInfo', JSON.stringify(out));
       localStorage.removeItem('qf.shop');
@@ -298,7 +334,7 @@
     } },
       h('h2', { text: t('settingsTitle') }),
       h('p', { class: 'help', text: t('settingsHelp') }),
-      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), autoBox, usbBox, tgBox, qrErr,
+      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), autoBox, liveBox, usbBox, tgBox, qrErr,
       h('div', { class: 'row dlg-foot' },
         h('button', { class: 'btn', type: 'button', onclick: close }, t('cancel')),
         h('button', { class: 'btn primary', type: 'submit' }, QFIcon('check'), t('save')))));
@@ -345,6 +381,7 @@
     paintChrome();
     go(0);
     checkForUpdate();
+    if (window.QFApp.startLive) window.QFApp.startLive();
     loadUsbShop().then(loadHistory).then(() => { if (history.length && vis()[current] && vis()[current].kind !== 'test') go(current); });
   }
 
@@ -406,7 +443,8 @@
     h, registerTest, boot, qf, steps,
     get state() { return state; }, set state(v) { state = v; },
     get history() { return history; }, loadHistory, usualInfo, num, go: i => go(i), current: () => vis()[current],
-    rerender: () => go(current), renderNav: () => renderNav(),
+    rerender: () => go(current), renderNav: () => renderNav(), next: () => go(current + 1), saveState: () => save(),
+    goTo: id => { const i = vis().findIndex(s => s.id === id); if (i >= 0) go(i); },
     getResult, setResult, shopInfo, openSettings, isQuick, QUICK, PRESETS, PRESET_ORDER, preset, inPreset,
     visibleTests: () => vis().filter(s => s.kind === 'test'),
     setPreset: p => { state.preset = Object.prototype.hasOwnProperty.call(PRESETS, p) ? p : 'full'; delete state.mode; save(); go(0); },
