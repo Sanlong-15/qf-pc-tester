@@ -224,6 +224,7 @@
     if (s.kind !== 'report') main.append(actionBar(s));
     window.scrollTo(0, 0);
     if (window.QFApp.onPage) window.QFApp.onPage(s);
+    if (window.QFApp.paintBlur) window.QFApp.paintBlur();
   }
 
   // Shop details (typed once in Settings, shown on every report)

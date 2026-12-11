@@ -121,5 +121,26 @@
   function liveSoon() { if (qf && qf.livePush && Date.now() - lastPush > 1000) sendLive(); }
   window.addEventListener('langchange', paintLiveChip);
 
-  Object.assign(QFApp, { soundOn: voiceOn, sayKey, onPage, voiceInfo, afterPass, retestable, retestFailed, startLive, liveSoon, beep });
+  // ---- Glass blur: off on weak computers and while heavy tests run (GPU, cooling stress, Auto-run, screen colours). ----
+  const weakGpu = (() => {
+    try {
+      if ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory && navigator.deviceMemory <= 4)) return true;
+      const gl = document.createElement('canvas').getContext('webgl');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const r = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+      const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      return /swiftshader|llvmpipe|software|basic render|microsoft basic|gma|hd graphics (2|3|4|5)\d{2}\b/i.test(r);
+    } catch (e) { return true; }
+  })();
+  const HEAVY = ['gpu', 'cooling', 'screen'];
+  function paintBlur() {
+    const s = QFApp.current && QFApp.current();
+    const busy = (QFApp.autorun && QFApp.autorun.state && QFApp.autorun.state.running) || localStorage.getItem('qf.stressRunning') || (s && HEAVY.includes(s.id));
+    document.documentElement.classList.toggle('no-blur', !!(weakGpu || busy));
+  }
+  paintBlur();
+  setInterval(paintBlur, 1000);
+
+  Object.assign(QFApp, { soundOn: voiceOn, paintBlur, weakGpu, sayKey, onPage, voiceInfo, afterPass, retestable, retestFailed, startLive, liveSoon, beep });
 })();

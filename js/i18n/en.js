@@ -59,7 +59,7 @@ const d = {
 
   // Keyboard
   step_keyboard: 'Keyboard',
-  kbHelp: 'Press every key. Keys turn green when they work. Click "Fn row" keys too.',
+  kbHelp: 'Press every key. Keys light up blue when they work. Click "Fn row" keys too.',
   kbPressed: '{n} keys pressed',
   kbLast: 'Last key: {k}',
   kbReset: 'Reset',
@@ -307,7 +307,7 @@ const d = {
   scanTicket: 'Scan ticket', scanHelp: 'Hold the QR sticker from the take-in label in front of the camera.', scanNotQf: 'This is not a QF ticket QR.',
   intakeBtn: 'Take-in label', intakeTitle: 'Take in a computer', intakeHelp: 'Prints a QR sticker for the computer and a slip for the customer. Scan the sticker later with "Scan ticket" to fill everything in.',
   intakePrint: 'Save and print label', intakeProblem: 'Problem / what to repair', slipTelegram: 'Scan to get your report on Telegram', slipKeep: 'Keep this slip to collect your computer.',
-  kbLayout: 'Layout', kbNumpad: 'Number pad', kbl_standard: 'Standard', kbl_dell: 'Dell', kbl_hp: 'HP', kbl_lenovo: 'Lenovo', kbl_asus: 'Asus', kbl_acer: 'Acer', kbl_mac: 'Mac',
+  kbNoTest: "Apps can't see this key, so it is not tested.", kbLayout: 'Layout', kbNumpad: 'Number pad', kbl_standard: 'Standard', kbl_dell: 'Dell', kbl_hp: 'HP', kbl_lenovo: 'Lenovo', kbl_asus: 'Asus', kbl_acer: 'Acer', kbl_mac: 'Mac',
   kbChatter: 'These keys type twice (chatter): {k}. Fail.', kbStuck: 'These keys were held down or are stuck: {k}. If you held them on purpose, press Reset.',
   kbChatterLbl: 'Types twice', kbStuckLbl: 'Held / stuck',
   chgTitle: 'Charger check', chgHelp: 'Plug in the charger. Reads the charger power and how fast the battery charges for 20 seconds.',
