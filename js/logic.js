@@ -26,24 +26,83 @@
   const num = v => { const m = /-?\d+(?:\.\d+)?/.exec(String(v == null ? '' : v)); return m ? parseFloat(m[0]) : null; };
   const temp = v => { const n = num(v); return n == null ? null : n >= 95 ? 'fail' : n >= 85 ? 'warn' : 'pass'; };
 
+  /** true when value is more than 25 % below the usual value for this model. */
+  const slower = (v, usual) => v != null && usual > 0 && v < usual * 0.75;
+
+  function median(a) {
+    const s = (a || []).filter(Number.isFinite).slice().sort((x, y) => x - y);
+    if (!s.length) return null;
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  /** Median past score of this model; null with fewer than 2 past results. */
+  function usualFor(history, model, key) {
+    if (!model || !Array.isArray(history)) return null;
+    const v = history.filter(e => e && e.model === model && e.scores && Number.isFinite(e.scores[key])).map(e => e.scores[key]);
+    return v.length >= 2 ? median(v) : null;
+  }
+  function selfTestVerdict({ left, right }) {
+    if (left && right) return { speakers: 'pass', mic: 'pass' };
+    if (left || right) return { speakers: 'fail', mic: 'pass' };
+    return { speakers: 'warn', mic: 'warn' };
+  }
+  /** mean / std = brightness 0-255 and its spread; diff = average change between frames. */
+  function cameraCheck({ mean, std, diff }) {
+    if (mean < 15) return 'dark';
+    if (std < 8) return 'flat';
+    if (diff < 1) return 'frozen';
+    return 'ok';
+  }
+  /** Percent lost per hour and the hours left at that rate (null if nothing was lost yet). */
+  function drainEstimate({ startPct, endPct, hours, nowPct }) {
+    if (!(hours > 0) || !Number.isFinite(startPct) || !Number.isFinite(endPct)) return null;
+    const rate = Math.max(0, (startPct - endPct) / hours);
+    return { rate, runtime: rate > 0 ? (Number.isFinite(nowPct) ? nowPct : endPct) / rate : null };
+  }
+  const digits = v => String(v || '').replace(/\D/g, '');
+  /** Past visits of the same customer (phone or ticket) and whether this computer (serial) was here before. */
+  function historyMatch(history, { phone, ticket, serial } = {}) {
+    if (!Array.isArray(history) || !history.length) return null;
+    const ph = digits(phone), tk = String(ticket || '').trim().toLowerCase(), sn = String(serial || '').trim();
+    const hits = history.filter(e => e && ((ph.length >= 6 && digits(e.phone) === ph) || (tk && String(e.ticket || '').trim().toLowerCase() === tk)));
+    const sameComputer = !!sn && history.some(e => e && e.serial === sn);
+    if (!hits.length && !sameComputer) return null;
+    const sorted = hits.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const last = sorted[sorted.length - 1] || null;
+    return { visits: hits.length, last, name: last && last.customer, phone: last && last.phone, sameComputer };
+  }
+
   /** Automatic result from a test's details. null = no opinion (not enough data). */
   function judge(id, d, ctx) {
     d = d || {}; ctx = ctx || {};
     switch (id) {
       case 'battery': {
-        const hp = num(d.health), cy = num(d.cycles);
-        if (hp == null) return null;
-        let r = hp >= 80 ? 'pass' : hp >= 60 ? 'warn' : 'fail';
-        if (cy != null && cy > 1000) r = worst(r, 'warn');
+        const hp = num(d.health), cy = num(d.cycles), rt = num(d.runtime);
+        let r = null;
+        if (hp != null) r = hp >= 80 ? 'pass' : hp >= 60 ? 'warn' : 'fail';
+        if (r && cy != null && cy > 1000) r = worst(r, 'warn');
+        if (rt != null) r = worst(r, rt >= 3 ? 'pass' : rt >= 1.5 ? 'warn' : 'fail');
         return r;
       }
       case 'storage': {
         const parts = String(d.health || '').split(';').map(x => x.split(':').pop().trim()).filter(Boolean);
-        if (parts.some(x => x !== 'Ok' && x !== '—')) return 'fail';
-        if (!parts.includes('Ok')) return null;
-        const rd = num(d.read);
-        return rd != null && rd < 80 ? 'warn' : 'pass';
+        const ok = x => /^ok$/i.test(x);   // macOS reports "OK", Windows "Ok"
+        if (parts.some(x => !ok(x) && x !== '—')) return 'fail';
+        let r = parts.some(ok) ? 'pass' : null;
+        const rd = num(d.read), w = num(d.wear), re = num(d.readErrors), hr = num(d.hours);
+        if (r && rd != null) r = worst(r, rd < 80 || slower(rd, ctx.usual) ? 'warn' : 'pass');
+        if (w != null) r = worst(r || 'pass', w >= 90 ? 'fail' : w >= 70 ? 'warn' : 'pass');
+        if (re != null) r = worst(r || 'pass', re > 0 ? 'fail' : 'pass');
+        if (hr != null) r = worst(r || 'pass', hr > 30000 ? 'warn' : 'pass');
+        return r;
       }
+      case 'cpu': { const sc = num(d.score); return sc > 0 ? (slower(sc, ctx.usual) ? 'warn' : 'pass') : null; }
+      case 'drivers': {
+        const pr = num(d.problems);
+        if (pr == null) return null;
+        return pr > 0 ? 'fail' : d.activated === 'no' ? 'warn' : 'pass';
+      }
+      case 'webcam': return d.camCheck ? (d.camCheck === 'ok' ? 'pass' : 'warn') : null;
       case 'cooling': {
         const dr = num(d.drop);
         if (dr == null) return null;
@@ -52,7 +111,9 @@
       case 'gpu': {
         if (!d.avgFps) return null;
         const fz = num(d.freezes), dr = num(d.drop);
-        return worst((fz || 0) > 0 || (dr != null && dr > 30) ? 'fail' : 'pass', temp(d.gpuTemp));
+        const fp = num(d.avgFps);
+        if (!(fp > 0)) return null;   // no frames counted: nothing to judge
+        return worst(worst((fz || 0) > 0 || (dr != null && dr > 30) ? 'fail' : 'pass', temp(d.gpuTemp)), slower(fp, ctx.usual) ? 'warn' : null);
       }
       case 'memory': { const e = num(d.errors); return e == null ? null : e > 0 ? 'fail' : 'pass'; }
       case 'keyboard': { const m = /(\d+)\/(\d+)/.exec(d.pressed || ''); return m && +m[1] >= +m[2] ? 'pass' : null; }
@@ -74,7 +135,7 @@
     charging: ['battery', 'ports', 'usb', ...BASICS],
     water: null,
     upgrade: ['storage', 'memory', 'cooling', ...BASICS],
-    windows: ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'bluetooth', 'usb', ...BASICS]
+    windows: ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'bluetooth', 'usb', 'drivers', ...BASICS]
   };
   /** Preset of a saved state; old 'mode: quick' becomes the quick preset. */
   function presetOf(state) {
@@ -126,5 +187,5 @@
     return Math.round(n / 1024 ** 2) + ' MB';
   }
 
-  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS };
+  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch };
 });

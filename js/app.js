@@ -7,11 +7,11 @@
     keyboard: 'grp_input', touchpad: 'grp_input',
     screen: 'grp_display', speakers: 'grp_display', microphone: 'grp_display', webcam: 'grp_display',
     cpu: 'grp_perf', cooling: 'grp_perf', gpu: 'grp_perf', memory: 'grp_perf',
-    storage: 'grp_hardware', battery: 'grp_hardware', internet: 'grp_hardware', bluetooth: 'grp_hardware', usb: 'grp_hardware', ports: 'grp_hardware',
+    storage: 'grp_hardware', battery: 'grp_hardware', internet: 'grp_hardware', bluetooth: 'grp_hardware', usb: 'grp_hardware', drivers: 'grp_hardware', ports: 'grp_hardware',
     body: 'grp_inspect'
   };
   const ORDER = ['keyboard', 'touchpad', 'screen', 'speakers', 'microphone', 'webcam', 'cpu', 'cooling', 'gpu', 'memory',
-    'storage', 'battery', 'internet', 'bluetooth', 'usb', 'ports', 'body'];
+    'storage', 'battery', 'internet', 'bluetooth', 'usb', 'drivers', 'ports', 'body'];
 
   const L = window.QFLogic;
   // Repair-type presets (logic.js): which tests are shown, counted and reported.
@@ -46,6 +46,36 @@
   const stat = (labelKey, value, id) => h('div', { class: 'stat' }, h('div', { class: 'k', text: t(labelKey) }), h('div', { class: 'v', id, text: value == null ? '—' : value }));
 
   function getResult(id) { return state.results[id] || { status: 'pending', details: {}, note: '' }; }
+  // Saved-report history (QF Reports/index.json, desktop only) and "usual for this model" scores.
+  let history = [];
+  async function loadHistory() {
+    if (!qf || !qf.history) return history;
+    try { history = await qf.history(); } catch (e) { history = []; }
+    return history;
+  }
+  const USUAL = { cpu: ['score', 'cpu'], storage: ['read', 'diskRead'], gpu: ['avgFps', 'gpuFps'] };
+  const num = v => { const m = /-?\d+(?:\.\d+)?/.exec(String(v == null ? '' : v)); return m ? parseFloat(m[0]) : null; };
+  /** {usual, value, pct} for cpu / storage / gpu when history has 2+ results of this model. */
+  function usualInfo(id, details) {
+    const k = USUAL[id];
+    if (!k) return null;
+    const usual = L.usualFor(history, state.system && state.system.model, k[1]);
+    if (usual == null) return null;
+    const value = num((details || {})[k[0]]);
+    return { usual, value, pct: value == null ? null : Math.round((value / usual - 1) * 100) };
+  }
+
+  /** "Usual for this model" line on the CPU / Storage / GPU pages (desktop, model known). */
+  function paintUsual(id) {
+    const line = document.getElementById('usualLine');
+    if (!line || line.dataset.id !== id) return;
+    const ui = usualInfo(id, getResult(id).details);
+    if (!ui) { line.textContent = t('usualNone'); line.className = 'help usual'; return; }
+    line.textContent = ui.value == null ? t('usualOnly', { u: Math.round(ui.usual) })
+      : t('usualVs', { u: Math.round(ui.usual), v: Math.round(ui.value), p: (ui.pct > 0 ? '+' : '') + ui.pct });
+    line.className = 'help usual' + (ui.pct != null && ui.pct < -25 ? ' slow' : '');
+  }
+
   /** patch.manual = chosen by the technician: never overwritten by a test or a rule afterwards. */
   function setResult(id, patch) {
     const old = getResult(id);
@@ -53,13 +83,16 @@
     if (patch.details) r.details = Object.assign({}, old.details, patch.details);
     if (patch.manual) r.manual = true;
     else if (old.manual) r.status = old.status;
-    else {
-      const auto = L.judge(id, r.details, { touchScreen: navigator.maxTouchPoints > 0 });
+    const ui = usualInfo(id, r.details);
+    if (ui && ui.pct != null) r.details = Object.assign({}, r.details, { vsUsual: `${Math.round(ui.usual)} (${ui.pct > 0 ? '+' : ''}${ui.pct}%)` });
+    if (!patch.manual && !old.manual) {
+      const auto = L.judge(id, r.details, { touchScreen: navigator.maxTouchPoints > 0, usual: ui && ui.usual });
       if (auto) r.status = L.worst(patch.status || null, auto);
     }
     state.results[id] = r;
     save();
     renderNav();
+    paintUsual(id);
     const bar = document.querySelector('.result-bar');
     if (bar && bar.dataset.id === id) bar.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('on', b.dataset.s === r.status));
   }
@@ -83,7 +116,9 @@
     nav.append(h('div', { class: 'progress-box' },
       h('div', { class: 'ptxt' }, h('span', { text: t('progressDone', { n: done, total: tests.length }) }),
         h('b', { text: Math.round((done / Math.max(1, tests.length)) * 100) + '%' })),
-      h('div', { class: 'progress' }, h('i', { style: `width:${(done / Math.max(1, tests.length)) * 100}%` }))));
+      h('div', { class: 'progress' }, h('i', { style: `width:${(done / Math.max(1, tests.length)) * 100}%` })),
+      window.QFApp.autorun ? h('button', { class: 'btn autorun-btn', type: 'button', title: t('autorunHelp'),
+        disabled: window.QFApp.autorun.state.running, onclick: () => window.QFApp.autorun.start() }, QFIcon('play'), t('autorun')) : null));
     let lastGroup = null;
     list.forEach((s, i) => {
       const g = s.kind === 'test' ? (GROUPS[s.id] || 'grp_hardware') : null;
@@ -116,9 +151,9 @@
     return h('div', { class: 'action-bar no-print' },
       back,
       h('span', { class: 'spacer' }),
-      h('div', { class: 'result-bar', 'data-id': s.id },
+      h('div', { class: 'result-bar' + (opts.length > 4 ? ' five' : ''), 'data-id': s.id },
         h('span', { class: 'q', text: t('markResult') }),
-        opts.map(o => h('button', { class: 'rbtn xl ' + o + (r.status === o ? ' on' : ''), 'data-s': o, type: 'button',
+        opts.map(o => h('button', { class: 'rbtn xl ' + o + (r.status === o ? ' on' : ''), 'data-s': o, type: 'button', title: s.id === 'keyboard' ? null : t('shortcutKey', { k: KEYS[o] }),
           onclick: () => setResult(s.id, { status: o, manual: true }) }, QFIcon(icons[o]), t(o), s.id === 'keyboard' ? null : h('kbd', { text: KEYS[o] })))),
       h('span', { class: 'spacer' }),
       next);
@@ -167,7 +202,14 @@
     } else {
       main.append(body);
     }
-    s.render(body, api);
+    const ar = window.QFApp.autorun;
+    if (s.kind === 'test' && ar && ar.blocks(s.id)) {
+      body.append(h('div', { class: 'autorun-wait' }, QFIcon('play'), ' ', h('strong', { text: t(ar.current() === s.id ? 'autorunWait' : 'autorunQueued') })));
+    } else s.render(body, api);
+    if (s.kind === 'test' && USUAL[s.id] && qf && state.system && state.system.model) {
+      body.append(h('p', { id: 'usualLine', 'data-id': s.id, class: 'help usual' }));
+      paintUsual(s.id);
+    }
     if (s.kind !== 'report') main.append(actionBar(s));
     window.scrollTo(0, 0);
   }
@@ -260,14 +302,14 @@
     document.getElementById('langBtn').onclick = () => QFI18n.setLang(QFI18n.getLang() === 'en' ? 'km' : 'en');
     document.getElementById('newBtn').onclick = () => {
       if (!confirm(t('newCustomerConfirm'))) return;
-      runCleanups(); state = blank(); save(); window.QFApp.state = state; go(0);
+      runCleanups(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); state = blank(); save(); window.QFApp.state = state; go(0);
     };
     window.addEventListener('langchange', () => { paintChrome(); go(current); });
     window.addEventListener('keydown', onShortcut);
     paintChrome();
     go(0);
     checkForUpdate();
-    loadUsbShop();
+    loadUsbShop().then(loadHistory).then(() => { if (history.length && vis()[current] && vis()[current].kind !== 'test') go(current); });
   }
 
   /** USB mode: the shop details saved on the stick win over this computer's copy. */
@@ -309,6 +351,8 @@
   window.QFApp = {
     h, registerTest, boot, qf, steps,
     get state() { return state; }, set state(v) { state = v; },
+    get history() { return history; }, loadHistory, usualInfo, num, go: i => go(i), current: () => vis()[current],
+    rerender: () => go(current), renderNav: () => renderNav(),
     getResult, setResult, shopInfo, openSettings, isQuick, QUICK, PRESETS, PRESET_ORDER, preset, inPreset,
     visibleTests: () => vis().filter(s => s.kind === 'test'),
     setPreset: p => { state.preset = Object.prototype.hasOwnProperty.call(PRESETS, p) ? p : 'full'; delete state.mode; save(); go(0); },

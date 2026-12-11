@@ -30,6 +30,7 @@
     return { tested, errors };
   }
 
+  QFApp.memTest = patternTest;
   QFApp.registerTest({
     id: 'memory', titleKey: 'step_memory', helpKey: 'memHelp',
     render(el, api) {

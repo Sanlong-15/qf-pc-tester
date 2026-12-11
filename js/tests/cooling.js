@@ -28,6 +28,7 @@
     }
   }
 
+  QFApp.coolSecs = secs;
   QFApp.registerTest({
     id: 'cooling', titleKey: 'step_cooling', helpKey: 'coolHelp', helpVars: () => ({ s: secs() }),
     render(el, api) {

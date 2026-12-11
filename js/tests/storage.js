@@ -19,13 +19,30 @@
           list.map(d => h('tr', {},
             h('td', { style: 'padding:4px', text: `${d.type || ''} ${L.formatBytes(d.size)}` }),
             h('td', { style: 'padding:4px', text: d.name || '—' }),
-            h('td', { style: 'padding:4px' }, h('span', { class: 'chip ' + (d.smart === 'Ok' ? 'pass' : d.smart ? 'fail' : 'na'), text: d.smart || t('na') })))));
+            h('td', { style: 'padding:4px' }, h('span', { class: 'chip ' + (/^ok$/i.test(d.smart || '') ? 'pass' : d.smart ? 'fail' : 'na'), text: d.smart || t('na') })))));
         disks.append(tbl);
         const health = list.map(d => `${d.name || d.type}: ${d.smart || "—"}`).join('; ');
-        const bad = list.some(d => d.smart && d.smart !== 'Ok');
+        const bad = list.some(d => d.smart && !/^ok$/i.test(d.smart));
         api.setResult(bad ? 'fail' : null, { health });
       }).catch(e => { disks.textContent = t('na') + ' (' + e.message + ')'; });
 
+      // Wear / power-on hours / read errors (Windows counters). Worst disk goes into the result.
+      const wear = h('div', { style: 'margin-top:10px' });
+      if (qf.getDiskWear) qf.getDiskWear().then(r => {
+        if (!r.supported) { wear.append(h('p', { class: 'help', text: t('wearNA') })); return; }
+        if (r.error || !r.disks.length) { wear.append(h('p', { class: 'help', text: t('wearError', { err: r.error || '—' }) })); return; }
+        const f = v => (v == null ? '—' : String(v));
+        wear.append(h('table', { class: 'simple' },
+          h('tr', {}, ['disk', 'stoWear', 'stoHours', 'stoReadErr', 'coolTemp'].map(k => h('th', { text: t(k) }))),
+          r.disks.map(d => h('tr', {}, h('td', { text: `${d.name} ${d.media}`.trim() }), h('td', { text: d.wear == null ? '—' : d.wear + '%' }),
+            h('td', { text: f(d.hours) }), h('td', { text: f(d.readErrors) }), h('td', { text: d.temp == null ? '—' : d.temp + ' °C' })))));
+        const max = k => { const v = r.disks.map(d => d[k]).filter(x => x != null); return v.length ? Math.max(...v) : null; };
+        const det = {};
+        if (max('wear') != null) det.wear = max('wear') + '%';
+        if (max('hours') != null) det.hours = max('hours') + ' h';
+        if (max('readErrors') != null) det.readErrors = String(r.disks.reduce((a, d) => a + (d.readErrors || 0), 0));
+        if (Object.keys(det).length) api.setResult(null, det);
+      }).catch(() => {});
       const btn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         btn.disabled = true; btn.textContent = t('running'); msg.innerHTML = '';
         try {
@@ -37,7 +54,7 @@
         } catch (e) { msg.append(h('div', { class: 'err', text: e.message })); }
         btn.disabled = false; btn.textContent = t('stoRun');
       } }, t('stoRun'));
-      el.append(disks, h('div', { style: 'margin-top:14px' }, btn), msg, stats);
+      el.append(disks, wear, h('div', { style: 'margin-top:14px' }, btn), msg, stats);
     }
   });
 })();

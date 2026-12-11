@@ -6,7 +6,9 @@
     pressed: 'kbPressed', score: 'cpuScore', perThread: 'cpuPerCore', threads: 'cpuThreads', drop: 'coolDrop', maxTemp: 'coolMaxTemp',
     installed: 'memTotal', modules: 'memSlots', tested: 'memTested', errors: 'memErrors', health: 'stoHealth', write: 'stoWrite',
     read: 'stoRead', level: 'batLevel', charging: 'batCharging', cycles: 'batCycles', speed: 'netSpeed', wifi: 'netWifi',
-    avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu', touch: 'repTouch', fingers: 'repFingers'
+    avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu', touch: 'repTouch', fingers: 'repFingers',
+    vsUsual: 'repUsual', model: 'model', runtime: 'batRuntime', drain: 'batDrain', wear: 'stoWear', hours: 'stoHours', readErrors: 'stoReadErr',
+    problems: 'drvProblems', activated: 'drvActivated', camCheck: 'camCheck', selfTest: 'spkSelfTest'
   };
 
   /** QR code (SVG, drawn offline) + caption. Returns null if the link cannot be encoded. */
@@ -36,8 +38,11 @@
         if (!key) return k;
         return key === 'kbPressed' ? t('step_keyboard') : t(key);
       };
-      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v)
-        .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k, id)}: ${v}`)).join(' · ');
+      const VALUE_KEYS = { camCheck: 'cam_', activated: 'yn_' };
+      const val = (k, v) => (VALUE_KEYS[k] ? t(VALUE_KEYS[k] + v) : v);
+      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList')
+        .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k, id)}: ${val(k, v)}`)).join(' · ');
+      const before = state.before && state.before.results ? state.before : null;
 
       const info = QFApp.shopInfo();
       const contact = [info.address, info.phone, info.social].filter(Boolean).join('  ·  ');
@@ -48,20 +53,41 @@
         const d = new Date(), pad = n => String(n).padStart(2, '0');
         return [c.ticket, c.customerName, `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`].filter(Boolean).join(' ');
       };
+      const search = h('input', { type: 'search', class: 'search', placeholder: t('historySearch'), oninput: () => paintHistory() });
+      let files = [];
       const fileRow = f => h('div', { class: 'port-row' },
         h('span', {}, QFIcon('file'), ' ', h('strong', { text: f.name }),
           f.mtime ? h('span', { class: 'help', text: '  ' + new Date(f.mtime).toLocaleString(QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB') }) : null),
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', onclick: () => qf.openReport(f.name) }, QFIcon('file'), t('openFile')),
           h('button', { class: 'btn', type: 'button', onclick: () => qf.showReport(f.name) }, QFIcon('folder'), t('showInFolder'))));
-      const loadHistory = () => qf.listReports().then(list => {
-        history.replaceChildren(h('h2', { text: t('historyTitle') }),
-          list.length ? h('div', {}, list.map(fileRow)) : h('p', { class: 'help', text: t('historyNone') }));
-      }).catch(e => history.replaceChildren(h('div', { class: 'err', text: e.message })));
+      const listBox = h('div');
+      /** Matches the typed text against the file name and the history line (name, phone, ticket). */
+      const paintHistory = () => {
+        const q = search.value.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+        const byFile = {};
+        QFApp.history.forEach(e => { byFile[e.file] = e; });
+        const hit = f => {
+          if (!q) return true;
+          const e = byFile[f.name] || {};
+          const hay = [f.name, e.customer, e.ticket, e.phone, e.model].join(' ').toLowerCase();
+          return hay.includes(q) || (qd.length >= 3 && String(e.phone || '').replace(/\D/g, '').includes(qd));
+        };
+        const shown = files.filter(hit);
+        listBox.replaceChildren(...(shown.length ? shown.map(fileRow) : [h('p', { class: 'help', text: t(files.length ? 'historyNoMatch' : 'historyNone') })]));
+      };
+      history.append(h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { text: t('historyTitle') }), search), listBox);
+      const loadHistory = () => Promise.all([qf.listReports(), QFApp.loadHistory()]).then(([list]) => { files = list; paintHistory(); })
+        .catch(e => listBox.replaceChildren(h('div', { class: 'err', text: e.message })));
       const savePdf = async btn => {
         btn.disabled = true; saveMsg.replaceChildren();
         try {
-          const f = await qf.savePdf(fileName());
+          const R = k => QFApp.num((results[k] && results[k].details || {})[k === 'cpu' ? 'score' : k === 'gpu' ? 'avgFps' : 'read']);
+          const scores = {};
+          [['cpu', 'cpu'], ['diskRead', 'storage'], ['gpuFps', 'gpu']].forEach(([key, id]) => { const v = results[id] && R(id); if (v != null) scores[key] = v; });
+          const w = QFApp.num(((results.storage || {}).details || {}).write); if (w != null) scores.diskWrite = w;
+          const f = await qf.savePdf(fileName(), { ticket: c.ticket, customer: c.customerName, phone: c.phone, preset: QFApp.preset(),
+            verdict, model: sys.model, serial: sys.serial, scores });
           saveMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('savedTo', { file: f.name }), ' ',
             h('button', { class: 'btn', type: 'button', onclick: () => qf.showReport(f.name) }, QFIcon('folder'), t('showInFolder'))));
           loadHistory();
@@ -73,7 +99,16 @@
       el.append(...[
         h('div', { class: 'row no-print', style: 'margin-bottom:14px' },
           qf && qf.savePdf ? h('button', { class: 'btn primary big', type: 'button', onclick: e => savePdf(e.currentTarget) }, QFIcon('save'), t('savePdf')) : null,
-          h('button', { class: 'btn big' + (qf && qf.savePdf ? '' : ' primary'), type: 'button', onclick: () => window.print() }, QFIcon('printer'), t(qf && qf.savePdf ? 'printOnly' : 'print'))),
+          h('button', { class: 'btn big' + (qf && qf.savePdf ? '' : ' primary'), type: 'button', onclick: () => window.print() }, QFIcon('printer'), t(qf && qf.savePdf ? 'printOnly' : 'print')),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn big', type: 'button', title: t('beforeHelp'), onclick: () => {
+            if (!confirm(t('beforeConfirm'))) return;
+            state.before = { date: new Date().toISOString(), preset: QFApp.preset(), results: JSON.parse(JSON.stringify(state.results)) };
+            state.results = {};
+            api.save(); QFApp.go(0);
+          } }, QFIcon('restart'), t('saveBefore'))),
+        before ? h('div', { class: 'ok-msg no-print', style: 'max-width:820px;margin-bottom:12px' }, QFIcon('check'), ' ',
+          t('beforeSaved', { d: new Date(before.date).toLocaleString(QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB') })) : null,
         saveMsg,
         info.name ? null : h('div', { class: 'warn no-print', style: 'max-width:820px;margin-bottom:12px' }, t('setShopHint'), ' ',
           h('button', { class: 'btn', type: 'button', onclick: QFApp.openSettings }, QFIcon('settings'), t('settingsTitle'))),
@@ -96,11 +131,15 @@
               h('div', { class: 'n', text: String(tests.filter(x => results[x.id].status === st).length) }),
               h('div', { class: 'l', text: t(st) })))),
           h('table', { class: 'results' },
-            h('tr', {}, h('th', { text: t('test') }), h('th', { text: t('result') }), h('th', { text: t('details') }), h('th', { text: t('notes') })),
+            h('tr', {}, h('th', { text: t('test') }), before ? h('th', { text: t('beforeCol') }) : null,
+              h('th', { text: t(before ? 'afterCol' : 'result') }), h('th', { text: t('details') }), h('th', { text: t('notes') })),
             tests.map(s => {
               const r = results[s.id];
+              const b = before && before.results[s.id];
               return h('tr', {},
                 h('td', { text: t(s.titleKey) }),
+                before ? h('td', { class: 'before-cell' }, b ? [h('span', { class: 'chip ' + b.status, text: t(b.status) }),
+                  h('div', { class: 'bdet', text: detailText(b, s.id) })] : '—') : null,
                 h('td', {}, h('span', { class: 'chip ' + r.status, text: t(r.status) })),
                 h('td', { text: detailText(r, s.id) }),
                 h('td', { text: r.note || '' }));

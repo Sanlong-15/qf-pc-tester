@@ -47,6 +47,7 @@
     } catch (e) { return null; }
   }
 
+  QFApp.gpu = { setup, renderer, secs };
   QFApp.registerTest({
     id: 'gpu', titleKey: 'step_gpu', helpKey: 'gpuHelp', helpVars: () => ({ s: secs() }), allowNA: true,
     render(el, api) {

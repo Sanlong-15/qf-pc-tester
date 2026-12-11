@@ -44,10 +44,30 @@
     render(el, api) {
       const { t, state, save } = api;
       const c = state.customer;
+      // Returning customer: phone / ticket / serial found in saved-report history.
+      const back = h('div', { class: 'returning no-print', hidden: true });
+      const lang = () => (QFI18n.getLang() === 'km' ? 'km-KH' : 'en-GB');
+      const checkReturning = () => {
+        const m = window.QFLogic.historyMatch(QFApp.history, { phone: c.phone, ticket: c.ticket, serial: (state.system || {}).serial });
+        if (!m) { back.hidden = true; return; }
+        const last = m.last;
+        const lines = [];
+        if (last) lines.push(h('div', {}, QFIcon('check'), ' ', h('strong', { text: t('retCustomer', { name: m.name || '—' }) }), ' · ',
+          t('retVisits', { n: m.visits }), ' · ', t('retLast', { d: new Date(last.date).toLocaleDateString(lang()),
+            what: last.preset ? t('preset_' + last.preset) : '—', v: last.verdict ? t(last.verdict === 'warn' ? 'passWarn' : last.verdict) : '—' })));
+        if (m.sameComputer) lines.push(h('div', {}, QFIcon('monitor'), ' ', t('retSameComputer')));
+        const btns = h('div', { class: 'row', style: 'margin-top:8px' },
+          last && (m.name !== c.customerName || m.phone !== c.phone) ? h('button', { class: 'btn primary', type: 'button', onclick: () => {
+            c.customerName = m.name || c.customerName; c.phone = m.phone || c.phone; save(); api.rerender();
+          } }, QFIcon('check'), t('retFill')) : null,
+          last && last.file && api.qf && api.qf.openReport ? h('button', { class: 'btn', type: 'button', onclick: () => api.qf.openReport(last.file) }, QFIcon('file'), t('retOpenLast')) : null);
+        back.replaceChildren(...lines, btns);
+        back.hidden = false;
+      };
       const field = (key, type = 'text', wide) => h('label', { class: 'field', style: wide ? 'grid-column:1/-1' : null }, t(key),
         type === 'textarea'
           ? h('textarea', { oninput: e => { c[key] = e.target.value; save(); } }, c[key] || '')
-          : h('input', { type, value: c[key] || '', oninput: e => { c[key] = e.target.value; save(); } }));
+          : h('input', { type, value: c[key] || '', oninput: e => { c[key] = e.target.value; save(); if (key === 'phone' || key === 'ticket') checkReturning(); } }));
 
       const sysBox = h('dl', { class: 'kv' });
       const paintSys = () => {
@@ -71,15 +91,19 @@
               h('strong', { text: t('preset_' + p) }), h('span', { text: t('presetTests', { n }) }));
           })),
         h('p', { class: 'kbd-help', html: t('kbdHelp') }),
+        h('div', { class: 'row', style: 'margin:-4px 0 16px' },
+          h('button', { class: 'btn primary', type: 'button', disabled: QFApp.autorun.state.running, onclick: () => QFApp.autorun.start() }, QFIcon('play'), t('autorun')),
+          h('span', { class: 'help', style: 'margin:0', text: t('autorunHelp') })),
+        back,
         h('div', { class: 'card' }, h('div', { class: 'grid2' },
           field('customerName'), field('phone', 'tel'), field('ticket'), field('technician'),
           field('repairNotes', 'textarea', true))),
         h('div', { class: 'card' }, h('h2', { text: t('systemInfo') }), sysBox));
 
-      if (state.system && state.system.os) paintSys();
+      if (state.system && state.system.os) { paintSys(); checkReturning(); }
       else {
         sysBox.append(h('dd', { text: t('loading') }));
-        detect(state).then(() => { save(); paintSys(); });
+        detect(state).then(() => { save(); paintSys(); checkReturning(); });
       }
     }
   });
