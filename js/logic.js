@@ -264,6 +264,10 @@
       case 'storage': {
         const paid = num(ctx.paidDisk), size = num(d.size);
         if (paid > 0 && size != null && size < paid * 0.93) return 'fail';
+        if (d.diskVerdict) {   // 2.0.0: per-disk SMART verdict already decided; still check read speed
+          const rd2 = num(d.read);
+          return rd2 != null ? worst(d.diskVerdict, rd2 < 80 || slower(rd2, ctx.usual) ? 'warn' : 'pass') : d.diskVerdict;
+        }
         const parts = String(d.health || '').split(';').map(x => x.split(':').pop().trim()).filter(Boolean);
         const ok = x => /^ok$/i.test(x);   // macOS reports "OK", Windows "Ok"
         if (parts.some(x => !ok(x) && x !== '—')) return 'fail';
@@ -278,8 +282,9 @@
       case 'cpu': { const sc = num(d.score); return sc > 0 ? (slower(sc, ctx.usual) ? 'warn' : 'pass') : null; }
       case 'drivers': {
         const pr = num(d.problems);
-        if (pr == null) return null;
-        return pr > 0 ? 'fail' : d.activated === 'no' ? 'warn' : 'pass';
+        const sw = d.swWarn === 'yes' ? 'warn' : null;   // software health can only warn
+        if (pr == null) return sw;
+        return worst(pr > 0 ? 'fail' : d.activated === 'no' ? 'warn' : 'pass', sw);
       }
       case 'webcam': return d.camCheck ? (d.camCheck === 'ok' ? 'pass' : 'warn') : null;
       case 'cooling': {
@@ -383,5 +388,194 @@
     return Math.round(n / 1024 ** 2) + ' MB';
   }
 
-  return { overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch, safeTicketId, ticketPayload, parseTicket, keyWatch, chargeCheck, usbClass, wifiDbm, shopWifi, techStats, dailyRows, retestIds, realCapacity, warrantyUntil, warrantyFor, warrantiesEnding, money, toCsv, livePayload };
+  // ---- 2.0.0: disk SMART (smartctl --json) ----
+  const numOrNull = v => (v == null || v === '' || !Number.isFinite(+v) ? null : +v);
+
+  /** One `smartctl -a --json` result -> Disk, or null when there is no device. */
+  function parseSmartctl(j) {
+    if (!j || !j.device) return null;
+    const nv = j.nvme_smart_health_information_log || null;
+    const attr = id => {
+      const a = ((j.ata_smart_attributes || {}).table || []).find(x => x.id === id);
+      return a ? numOrNull((a.raw || {}).value) : null;
+    };
+    let used = nv ? numOrNull(nv.percentage_used) : null;
+    if (used == null) {
+      for (const pg of (j.ata_device_statistics || {}).pages || []) {
+        for (const r of pg.table || []) if (/percentage used endurance/i.test(r.name || '')) used = numOrNull(r.value);
+      }
+    }
+    const type = /nvme/i.test(String(j.device.protocol || '')) ? 'NVMe' : j.rotation_rate === 0 ? 'SSD' : j.rotation_rate > 0 ? 'HDD' : null;
+    const first = (...v) => { for (const x of v) { const n = numOrNull(x); if (n != null) return n; } return null; };
+    return {
+      name: j.device.name || null, model: j.model_name || null, serial: j.serial_number || null, type,
+      size: first((j.user_capacity || {}).bytes, j.nvme_total_capacity, (((j.nvme_namespaces || [])[0] || {}).capacity || {}).bytes),
+      passed: j.smart_status && typeof j.smart_status.passed === 'boolean' ? j.smart_status.passed : null,
+      reallocated: attr(5), pending: attr(197), uncorrectable: attr(198),
+      mediaErrors: nv ? numOrNull(nv.media_errors) : null,
+      criticalWarning: nv ? numOrNull(nv.critical_warning) : null,
+      lifeLeft: used == null ? null : Math.max(0, Math.min(100, 100 - used)),
+      hours: first((j.power_on_time || {}).hours, nv && nv.power_on_hours),
+      temp: first((j.temperature || {}).current, nv && nv.temperature),
+      source: 'smartctl'
+    };
+  }
+
+  /** fail: SMART failed, bad sectors, media errors, critical warning, life <= 10 %. warn: life <= 30 % or hours > 30 000. null: no data. */
+  function diskVerdict(d) {
+    if (!d) return null;
+    const judged = ['passed', 'reallocated', 'pending', 'uncorrectable', 'mediaErrors', 'criticalWarning', 'lifeLeft', 'hours'];
+    if (judged.every(k => d[k] == null)) return null;
+    const gt0 = v => v != null && v > 0;
+    if (d.passed === false || gt0(d.reallocated) || gt0(d.pending) || gt0(d.uncorrectable) || gt0(d.mediaErrors) || gt0(d.criticalWarning)) return 'fail';
+    if (d.lifeLeft != null && d.lifeLeft <= 10) return 'fail';
+    if ((d.lifeLeft != null && d.lifeLeft <= 30) || (d.hours != null && d.hours > 30000)) return 'warn';
+    return 'pass';
+  }
+
+  // ---- 2.0.0: software health and system info ----
+  /** Windows Security Center productState: 0x1000 = enabled, 0x10 = definitions out of date. */
+  function avState(s) {
+    const n = +s || 0;
+    return { on: (n & 0x1000) !== 0, upToDate: (n & 0x10) === 0 };
+  }
+
+  /** Software problems only ever give 'warn'. Unknown data (null) gives no reason. */
+  function softwareVerdict({ av, lastUpdateDays } = {}) {
+    const reasons = [];
+    if (Array.isArray(av)) {
+      const on = av.filter(a => a && a.on);
+      if (!av.length) reasons.push('avNone');
+      else if (!on.length) reasons.push('avOff');
+      else if (!on.some(a => a.upToDate)) reasons.push('avOld');
+    }
+    if (lastUpdateDays != null && lastUpdateDays > 90) reasons.push('updOld');
+    return { status: reasons.length ? 'warn' : null, reasons };
+  }
+
+  function keyType(desc) {
+    const s = String(desc || '');
+    return /oem/i.test(s) ? 'oem' : /retail/i.test(s) ? 'retail' : /volume/i.test(s) ? 'volume' : null;
+  }
+
+  /** '2 of 4 slots · 8 GB + 8 GB · DDR4 3200' (type/speed from the first stick, left out when unknown). */
+  function ramSlotsText(layout, totalSlots) {
+    const used = (layout || []).filter(m => m && m.size > 0);
+    if (!used.length) return null;
+    const head = totalSlots ? `${used.length} of ${totalSlots} slots` : `${used.length} slot${used.length === 1 ? '' : 's'}`;
+    const sizes = used.map(m => Math.round(m.size / 2 ** 30) + ' GB').join(' + ');
+    const kind = [used[0].type, used[0].clockSpeed].filter(v => v && v !== 'Empty').join(' ');
+    return [head, sizes, kind].filter(Boolean).join(' · ');
+  }
+
+  /** smartctl's exit code is a bitmask, so trust stdout when it is JSON, whatever the exit code. */
+  function jsonOut(stdout) {
+    const s = String(stdout || '').trim();
+    if (!s.startsWith('{')) return null;
+    try { return JSON.parse(s); } catch (e) { return null; }
+  }
+
+  /** Leave out the technician's USB stick: serial seen as a USB disk by systeminformation, or a USB protocol/bridge. */
+  function dropUsbDisks(disks, layout) {
+    const usb = new Set((layout || []).filter(l => /usb/i.test(l.interfaceType || '')).map(l => String(l.serialNum || '').trim()).filter(Boolean));
+    return (disks || []).filter(d => !/usb/i.test(d.protocol || '') && !(d.serial && usb.has(String(d.serial).trim())));
+  }
+
+  /** smartctl is only worth showing if at least one disk gave SMART values (Intel RST / RAID give none). */
+  function smartUsable(disks) { return (disks || []).some(d => diskVerdict(d) != null); }
+
+  /** Whole days since an ISO date; null for bad or future dates (wrongly parsed local dates must not warn). */
+  function daysSince(iso, now = Date.now()) {
+    const ms = iso ? Date.parse(iso) : NaN;
+    if (!Number.isFinite(ms) || ms > now + 864e5) return null;
+    return Math.max(0, Math.floor((now - ms) / 864e5));
+  }
+
+  /** smartctl may not report capacity (Apple SSDs): take it from systeminformation's disk list, by serial then model. */
+  function fillSizes(disks, layout) {
+    const L2 = (layout || []).filter(l => l && l.size);
+    const same = (a, b) => !!a && !!b && String(a).trim() === String(b).trim();
+    return (disks || []).map(d => {
+      if (d.size != null) return d;
+      const m = L2.find(l => same(l.serialNum, d.serial)) || L2.find(l => same(l.name, d.model));
+      return m ? Object.assign({}, d, { size: m.size }) : d;
+    });
+  }
+
+  /** Where USB data lives when the app runs from its unpacked folder (2.1.0+). In order:
+      data already in the app folder (2.0.0 zip) -> keep; parent has QF data -> parent; drive root has QF data
+      (Extract All one folder deep) -> root; folder named "QF PC Tester" -> parent, unless that is a blocked
+      system place (C:\, Program Files). hasData(dir) tells whether QF Reports / QF Data / qf-portable.json is there. */
+  function dataDirFor(exeDir, { hasAsar, hasData = () => false, blocked = [] } = {}) {
+    const raw = String(exeDir || '');
+    const dir = raw.replace(/[\\/]+$/, '') || raw;
+    const cut = Math.max(dir.lastIndexOf('\\'), dir.lastIndexOf('/'));
+    if (!hasAsar || cut < 0 || /^[A-Za-z]:$/.test(dir)) return exeDir;
+    const norm = d => (/^[A-Za-z]:$/.test(d) ? d + '\\' : d || '/');
+    const base = dir.slice(cut + 1), parent = norm(dir.slice(0, cut));
+    const isBlocked = d => blocked.some(b => b.replace(/[\\/]+$/, '').toLowerCase() === d.replace(/[\\/]+$/, '').toLowerCase());
+    if (hasData(exeDir) || hasData(dir)) return exeDir;
+    if (hasData(parent)) return parent;
+    const drive = /^([A-Za-z]:)[\\/]/.exec(dir);
+    if (drive && hasData(drive[1] + '\\')) return drive[1] + '\\';
+    if (/^qf pc tester( legacy)?$/.test(base.toLowerCase()) && !isBlocked(parent)) return parent;
+    return exeDir;
+  }
+
+  /** Disks -> per-disk rows, worst status and the Storage result details. label(verdict) gives the shown word. */
+  function diskDetails(list, label) {
+    const sum = (...v) => { const n = v.filter(x => x != null); return n.length ? n.reduce((a, b) => a + b, 0) : null; };
+    const rows = (list || []).map(d => ({ d, v: diskVerdict(d), bad: sum(d.reallocated, d.pending, d.uncorrectable, d.mediaErrors) }));
+    const status = rows.reduce((a, x) => worst(a, x.v), null);
+    const pick = (k, f) => { const v = (list || []).map(d => d[k]).filter(x => x != null); return v.length ? f(...v) : null; };
+    const details = { diskVerdict: status || '', health: rows.map(x => `${x.d.model || x.d.name || x.d.type}: ${x.v ? label(x.v) : '—'}`).join('; ') };
+    const total = (list || []).reduce((a, d) => a + (d.size || 0), 0);
+    if (total) details.size = Math.round(total / 1e9) + ' GB';
+    const life = pick('lifeLeft', Math.min); if (life != null) details.lifeLeft = life + '%';
+    const hours = pick('hours', Math.max); if (hours != null) details.hours = hours + ' h';
+    const bad = sum(...rows.map(x => x.bad)); if (bad != null) details.badSectors = String(bad);
+    return { rows, status, details };
+  }
+
+  // ---- 2.2.0: Windows 7-11 helpers ----
+  /** PowerShell output: one line per item, tab-separated fields, mapped by position. */
+  function parsePsRows(text, fields) {
+    return String(text || '').split(/\r?\n/).filter(l => l.trim()).map(l => {
+      const c = l.split('\t'), o = {};
+      fields.forEach((f, i) => { o[f] = c[i] == null ? '' : c[i].trim(); });
+      return o;
+    });
+  }
+
+  /** WMI dates: M/d/yyyy (InstalledOn), yyyyMMdd, CIM datetime, or a 16-hex FILETIME. -> ISO or null. */
+  function parseWmiDate(v) {
+    const s = String(v == null ? '' : v).trim();
+    const iso = (y, m, d) => {
+      const t = Date.UTC(y, m - 1, d);
+      const x = new Date(t);
+      return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === d && y > 1990 ? x.toISOString() : null;
+    };
+    let m;
+    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s))) return iso(+m[3], +m[1], +m[2]);
+    if ((m = /^(\d{4})(\d{2})(\d{2})(?:\d{6}\.\d+[+-]\d+)?$/.exec(s))) return iso(+m[1], +m[2], +m[3]);
+    if (/^[0-9a-f]{16}$/i.test(s) && typeof BigInt === 'function') {
+      const ms = Number(BigInt('0x' + s) / 10000n) - 11644473600000;
+      const d = new Date(ms);
+      return Number.isFinite(ms) && d.getUTCFullYear() > 1990 && d.getUTCFullYear() < 2100 ? iso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()) : null;
+    }
+    return null;
+  }
+
+  /** Windows 7 / 8 / 8.1 (NT 6.1-6.3) need the Legacy build. */
+  function legacyWindows(ver) {
+    const m = /(\d+)\.(\d+)\.\d+/.exec(String(ver || ''));
+    return !!m && m[1] === '6' && ['1', '2', '3'].includes(m[2]);
+  }
+
+  /** Try once to restart as Administrator on Windows; --no-elevate marks the relaunched copy. */
+  function elevateDecision({ platform, isAdmin, args } = {}) {
+    return platform === 'win32' && !isAdmin && !(args || []).includes('--no-elevate') ? 'relaunch' : 'continue';
+  }
+
+  return { parsePsRows, parseWmiDate, legacyWindows, elevateDecision, diskDetails, dataDirFor, fillSizes, smartUsable, daysSince, jsonOut, dropUsbDisks, avState, softwareVerdict, keyType, ramSlotsText, parseSmartctl, diskVerdict, overallVerdict, evaluateCooling, evaluateGpu, cleanTemp, formatBytes, compareVersions, judge, worst, presetOf, PRESETS, median, usualFor, selfTestVerdict, cameraCheck, drainEstimate, historyMatch, safeTicketId, ticketPayload, parseTicket, keyWatch, chargeCheck, usbClass, wifiDbm, shopWifi, techStats, dailyRows, retestIds, realCapacity, warrantyUntil, warrantyFor, warrantiesEnding, money, toCsv, livePayload };
 });

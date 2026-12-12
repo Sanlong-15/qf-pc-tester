@@ -8,7 +8,7 @@
     read: 'stoRead', level: 'batLevel', charging: 'batCharging', cycles: 'batCycles', speed: 'netSpeed', wifi: 'netWifi',
     avgFps: 'gpuFps', freezes: 'gpuFreezes', load: 'gpuLoad', gpuTemp: 'gpuTemp', renderer: 'gpu', touch: 'repTouch', fingers: 'repFingers',
     vsUsual: 'repUsual', model: 'model', runtime: 'batRuntime', drain: 'batDrain', wear: 'stoWear', hours: 'stoHours', readErrors: 'stoReadErr',
-    problems: 'drvProblems', activated: 'drvActivated', camCheck: 'camCheck', selfTest: 'spkSelfTest',
+    problems: 'drvProblems', activated: 'drvActivated', lifeLeft: 'stoLifeLeft', badSectors: 'stoBadSectors', antivirus: 'swAntivirus', lastUpdate: 'swLastUpdate', camCheck: 'camCheck', selfTest: 'spkSelfTest',
     chargerW: 'chgAdapter', chargeRateW: 'chgRate', chargeCheck: 'chgResult', wifiSignal: 'netSignal', found: 'btFoundLbl', ports: 'spTitle',
     layout: 'kbLayout', size: 'stoSize', realWh: 'capReal', capPct: 'capPctLbl', capSuspect: 'capSuspectLbl', stressMode: 'stressMode', shutdown: 'stressShutdown', chatter: 'kbChatterLbl', stuck: 'kbStuckLbl', resolution: 'camRes'
   };
@@ -32,6 +32,8 @@
       const tests = QFApp.visibleTests();
       const results = {};
       tests.forEach(s => { results[s.id] = QFApp.getResult(s.id); });
+      const deepV = QFApp.deepVerdict ? QFApp.deepVerdict() : null;   // counts only once some deep area has run
+      if (deepV) results.deep = { status: deepV };
       const verdict = L.overallVerdict(results);
       const c = state.customer, sys = state.system || {};
       const PER_TEST = { battery: { health: 'batHealth' } };   // same detail name, different meaning
@@ -42,7 +44,7 @@
       };
       const VALUE_KEYS = { camCheck: 'cam_', activated: 'yn_', chargeCheck: 'chgv_', capSuspect: 'yn_', shutdown: 'yn_' };
       const val = (k, v) => (VALUE_KEYS[k] ? t(VALUE_KEYS[k] + v) : v);
-      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList' && k !== 'portsSlow' && k !== 'capStatus')
+      const detailText = (r, id) => Object.entries(r.details || {}).filter(([k, v]) => !k.startsWith('_') && v && k !== 'drvList' && k !== 'portsSlow' && k !== 'capStatus' && k !== 'diskVerdict' && k !== 'swWarn')
         .map(([k, v]) => (['ports', 'body', 'usb', 'bluetooth'].includes(k) ? v : `${label(k, id)}: ${val(k, v)}`)).join(' · ');
       const before = state.before && state.before.results ? state.before : null;
 
@@ -96,6 +98,9 @@
           saveMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('savedTo', { file: f.name }), ' ',
             h('button', { class: 'btn', type: 'button', onclick: () => qf.showReport(f.name) }, QFIcon('folder'), t('showInFolder'))));
           lastSaved = f.name;
+          if (state.deep && Object.keys(state.deep).length && qf.saveDeepText && QFApp.deepTechText) {   // technician detail next to the PDF
+            qf.saveDeepText(f.name, QFApp.deepTechText()).then(r => saveMsg.append(h('div', { class: 'help', text: t('deepTechSaved', { name: r.name }) }))).catch(() => {});
+          }
           loadHistory();
           if (btn && tg.info && tg.info.set && tg.info.autoSend && c.ticket) {
             const l = await qf.tgLink(c.ticket).catch(() => null);
@@ -181,13 +186,15 @@
         h('div', { class: 'row no-print', style: 'margin-bottom:14px' },
           qf && qf.savePdf ? h('button', { class: 'btn primary big', type: 'button', onclick: e => savePdf(e.currentTarget) }, QFIcon('save'), t('savePdf')) : null,
           h('button', { class: 'btn big' + (qf && qf.savePdf ? '' : ' primary'), type: 'button', onclick: () => window.print() }, QFIcon('printer'), t(qf && qf.savePdf ? 'printOnly' : 'print')),
+          QFApp.openCard ? h('button', { class: 'btn big', type: 'button', onclick: () => QFApp.openCard() }, QFIcon('list'), t('cardBtn')) : null,
           qf && qf.tgInfo ? tgBtn : null,
           qf && qf.tgReady ? readyBtn : null,
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn big', type: 'button', title: t('beforeHelp'), onclick: () => {
             if (!confirm(t('beforeConfirm'))) return;
-            state.before = { date: new Date().toISOString(), preset: QFApp.preset(), results: JSON.parse(JSON.stringify(state.results)) };
-            state.results = {};
+            state.before = { date: new Date().toISOString(), preset: QFApp.preset(), results: JSON.parse(JSON.stringify(state.results)),
+              deep: state.deep ? JSON.parse(JSON.stringify(state.deep)) : null };   // 2.4.0: deep results too
+            state.results = {}; state.deep = {};
             api.save(); QFApp.go(0);
           } }, QFIcon('restart'), t('saveBefore'))),
         before ? h('div', { class: 'ok-msg no-print', style: 'max-width:820px;margin-bottom:12px' }, QFIcon('check'), ' ',
@@ -207,8 +214,10 @@
           h('div', { class: 'two' },
             h('table', {}, kvRows([['customerName', c.customerName], ['phone', c.phone], ['technician', c.technician], ['repairNotes', c.repairNotes]])),
             h('table', {}, kvRows([['os', sys.os], ['model', sys.model], ['serial', sys.serial], ['cpuModel', sys.cpuModel],
-              ['ram', sys.ram], ['disk', sys.disk], ['gpu', sys.gpu]]))),
+              ['ram', sys.ram], ['disk', sys.disk], ['gpu', sys.gpu], ['bios', sys.bios], ['board', sys.board], ['ramSlots', sys.ramSlots],
+              ['winLicense', sys.winEdition && (sys.winEdition + (sys.winKey ? ' · ' + t('key_' + sys.winKey) : ''))]]))),
           h('div', { class: 'verdict ' + verdict, text: `${t('overall')}: ${t(verdict === 'warn' ? 'passWarn' : verdict)}` }),
+          state.noAdmin ? h('div', { class: 'admin-line', text: t('testedNoAdmin') }) : null,
           h('div', { class: 'summary' }, ['pass', 'warn', 'fail', 'skip', 'na', 'pending'].map(st =>
             h('div', { class: 'sbox ' + st },
               h('div', { class: 'n', text: String(tests.filter(x => results[x.id].status === st).length) }),
@@ -228,6 +237,7 @@
                 h('td', { text: detailText(r, s.id) }),
                 h('td', { text: r.note || '' }));
             })),
+          QFApp.deepReport ? QFApp.deepReport() : null,
           paid,
           graph ? h('div', { class: 'graph-block' }, h('h3', { text: t('stressGraph') }), h('div', { html: graph }),
             h('div', { class: 'help' }, h('span', { class: 'legend' }, h('i', { style: 'background:#c8372f' }), t('coolTemp')),

@@ -21,13 +21,14 @@
   const steps = [];            // {id, titleKey, kind:'form'|'test'|'report', render, manual}
   let current = 0;
   let cleanups = [];
+  let noAdmin = false;   // Windows, not running as Administrator (set by checkAdmin)
   let state = load();
 
-  function blank() { return { customer: {}, system: {}, results: {}, startedAt: new Date().toISOString() }; }
+  function blank() { return { customer: {}, system: {}, results: {}, startedAt: new Date().toISOString(), noAdmin: noAdmin || undefined }; }
   function load() {
     try { return Object.assign(blank(), JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) { return blank(); }
   }
-  function save() { localStorage.setItem(STORE, JSON.stringify(state)); }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { console.warn("QF save failed", e); } }
 
   /** h('div', {class:'x', onclick:fn}, child, 'text', [children]) */
   function h(tag, attrs, ...kids) {
@@ -100,6 +101,7 @@
     if (bar && bar.dataset.id === id) bar.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('on', b.dataset.s === r.status));
     const QA = window.QFApp;
     if (patch.manual && patch.status === 'pass' && old.status !== 'pass' && QA.afterPass) QA.afterPass(id, false);
+    if (QA.paintDeeper) QA.paintDeeper(id);
     if (QA.liveSoon) QA.liveSoon();
   }
 
@@ -134,13 +136,14 @@
     list.forEach((s, i) => {
       const g = s.kind === 'test' ? (GROUPS[s.id] || 'grp_hardware') : null;
       if (g && g !== lastGroup) nav.append(h('div', { class: 'step-group', text: t(g) }));
+      if (s.kind === 'deep') nav.append(h('div', { class: 'step-group', text: t('grp_deep') }));
       if (s.kind === 'report') nav.append(h('div', { class: 'step-group', text: t('grp_finish') }));
       lastGroup = g;
-      const r = s.kind === 'test' ? getResult(s.id).status : null;
+      const r = s.kind === 'test' ? getResult(s.id).status : s.kind === 'deep' && window.QFApp.deepStatus ? window.QFApp.deepStatus() : null;
       nav.append(h('button', { class: 'step-link' + (i === current ? ' active' : ''), type: 'button', onclick: () => go(i) },
         h('span', { class: 'step-num', text: s.kind === 'test' ? String(i) : '' }),
         h('span', { class: 'step-name', text: t(s.titleKey) }),
-        s.kind === 'test' ? h('span', { class: 'dot ' + r, title: t(r) }) : null));
+        r ? h('span', { class: 'dot ' + r, title: t(r) }) : null));
     });
   }
 
@@ -224,6 +227,7 @@
     if (s.kind !== 'report') main.append(actionBar(s));
     window.scrollTo(0, 0);
     if (window.QFApp.onPage) window.QFApp.onPage(s);
+    if (s.kind === 'test' && window.QFApp.paintDeeper) window.QFApp.paintDeeper(s.id);
     if (window.QFApp.paintBlur) window.QFApp.paintBlur();
   }
 
@@ -250,6 +254,15 @@
     };
     const close = () => dlg.close();
     const qrErr = h('div', { class: 'err-text' });
+    // 2.4.0: usual price per repair (suggested on the Deep page and the customer card)
+    const priceInputs = {};
+    const priceKeys = window.QFDeep ? [...new Set(window.QFDeep.CAUSES.map(c => c.fix))] : [];
+    const priceBox = priceKeys.length ? h('details', { class: 'card', style: 'margin-top:12px;padding:12px 14px' },
+      h('summary', { text: t('priceListTitle') }), h('p', { class: 'help', text: t('priceListHelp') }),
+      h('div', { class: 'grid2' }, priceKeys.map(k => {
+        priceInputs[k] = h('input', { type: 'number', min: 0, step: 0.5, value: (cur.prices || {})[k] || '' });
+        return h('label', { class: 'field' }, t('price_' + k), priceInputs[k]);
+      }))) : null;
     // USB stick mode (desktop only): Automatic / On / Off, with what was detected and where reports go.
     let usbSel = null;
     const usbBox = qf && qf.portableInfo ? h('div', { class: 'card', style: 'margin-top:12px;padding:12px 14px' }) : null;
@@ -321,6 +334,9 @@
       if (!voice.checked && window.speechSynthesis) speechSynthesis.cancel();
       const out = {};
       SHOP_FIELDS.forEach(k => { const v = inputs[k].value.trim(); if (v) out[k] = v; });
+      const pr = {};   // 2.4.0 repair price list
+      Object.keys(priceInputs).forEach(k => { const v = parseFloat(priceInputs[k].value); if (Number.isFinite(v) && v > 0) pr[k] = Math.round(v * 100) / 100; });
+      if (Object.keys(pr).length) out.prices = pr;
       if (liveChk) await qf.liveSetShop(liveChk.checked, out.name || '').catch(() => {});
       if (out.qr && !/^https?:\/\/\S+$/i.test(out.qr)) { qrErr.textContent = t('qrBad'); inputs.qr.focus(); return; }
       localStorage.setItem('qf.shopInfo', JSON.stringify(out));
@@ -335,7 +351,7 @@
     } },
       h('h2', { text: t('settingsTitle') }),
       h('p', { class: 'help', text: t('settingsHelp') }),
-      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), autoBox, liveBox, usbBox, tgBox, qrErr,
+      h('div', { class: 'grid2' }, SHOP_FIELDS.map(field)), priceBox, autoBox, liveBox, usbBox, tgBox, qrErr,
       h('div', { class: 'row dlg-foot' },
         h('button', { class: 'btn', type: 'button', onclick: close }, t('cancel')),
         h('button', { class: 'btn primary', type: 'submit' }, QFIcon('check'), t('save')))));
@@ -346,11 +362,11 @@
   function boot() {
     // report is always last
     // form first, tests in group order, report last
-    const rank = s => (s.kind === 'form' ? -1 : s.kind === 'report' ? 999 : (ORDER.indexOf(s.id) + 1 || 500));
+    const rank = s => (s.kind === 'form' ? -1 : s.kind === 'report' ? 999 : s.kind === 'deep' ? 998 : (ORDER.indexOf(s.id) + 1 || 500));
     steps.sort((a, b) => rank(a) - rank(b));
     const badge = document.getElementById('modeBadge');
     const paintChrome = () => {
-      badge.textContent = t(qf ? 'modeDesktop' : 'modeBrowser');
+      badge.textContent = t(qf ? 'modeDesktop' : 'modeBrowser') + (qf && qf.isLegacy ? ' · ' + t('legacyLabel') : '');
       badge.className = 'badge' + (qf ? '' : ' browser');
       QFIcon.set(document.getElementById('langBtn'), 'globe', t('lang'));
       QFIcon.set(document.getElementById('newBtn'), 'plus', t('newCustomer'));
@@ -375,13 +391,14 @@
     document.getElementById('langBtn').onclick = () => QFI18n.setLang(QFI18n.getLang() === 'en' ? 'km' : 'en');
     document.getElementById('newBtn').onclick = () => {
       if (!confirm(t('newCustomerConfirm'))) return;
-      runCleanups(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); state = blank(); save(); window.QFApp.state = state; go(0);
+      runCleanups(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); if (window.QFApp.deepStopAll) window.QFApp.deepStopAll(); state = blank(); save(); window.QFApp.state = state; go(0);
     };
     window.addEventListener('langchange', () => { paintChrome(); go(current); });
     window.addEventListener('keydown', onShortcut);
     paintChrome();
     go(0);
     checkForUpdate();
+    checkAdmin();
     if (window.QFApp.startLive) window.QFApp.startLive();
     loadUsbShop().then(loadHistory).then(() => { if (history.length && vis()[current] && vis()[current].kind !== 'test') go(current); });
   }
@@ -399,6 +416,27 @@
   }
 
   let update = null;
+  /** Windows without Administrator: banner with a restart button; the report notes it. */
+  async function checkAdmin() {
+    if (!qf || !qf.isAdmin || qf.platform !== 'win32') return;
+    try { noAdmin = !(await qf.isAdmin()); } catch (e) { return; }
+    state.noAdmin = !!(state.noAdmin || noAdmin); save();   // a later admin restart never clears it for this customer
+    paintAdmin();
+    window.addEventListener('langchange', paintAdmin);
+  }
+  function paintAdmin() {
+    const box = document.getElementById('adminNote');
+    if (!box) return;
+    box.hidden = !noAdmin;
+    if (!noAdmin) return;
+    const btn = h('button', { class: 'btn primary', type: 'button', text: t('restartAsAdmin') });
+    btn.onclick = async () => {
+      btn.disabled = true;
+      const ok = await qf.restartAsAdmin().catch(() => false);
+      if (!ok) { btn.disabled = false; alert(t('restartAdminFailed')); }
+    };
+    box.replaceChildren(QFIcon('alert'), h('span', { text: t('noAdminBanner') }), btn);
+  }
   function paintUpdate() {
     const box = document.getElementById('updateNote');
     if (!update || !box) return;
@@ -451,6 +489,7 @@
     setPreset: p => { state.preset = Object.prototype.hasOwnProperty.call(PRESETS, p) ? p : 'full'; delete state.mode; save(); go(0); },
     registerForm: def => steps.push(Object.assign({ kind: 'form' }, def)),
     registerReport: def => steps.push(Object.assign({ kind: 'report' }, def)),
+    registerDeep: def => steps.push(Object.assign({ kind: 'deep' }, def)),
     sleep: ms => new Promise(r => setTimeout(r, ms))
   };
 })();

@@ -28,9 +28,8 @@
     },
     async storage(ctx) {
       const qf = QFApp.qf;
-      const list = await qf.getDiskHealth().catch(() => []);
-      const health = list.map(d => `${d.name || d.type}: ${d.smart || '—'}`).join('; ');
-      set('storage', list.some(d => d.smart && !/^ok$/i.test(d.smart)) ? 'fail' : null, health ? { health, size: Math.round(list.reduce((a, d) => a + (d.size || 0), 0) / 1e9) + ' GB' } : null);
+      const d = await QFApp.readDisks(t);   // 2.1.0: same full SMART check and verdict as the Storage page
+      if (d.list.length) set('storage', d.status, d.details);
       ctx.progress(0.2);
       if (ctx.cancelled()) return;
       const r = await qf.diskSpeedTest();
@@ -170,6 +169,7 @@
       const parts = ['pass', 'warn', 'fail'].filter(st => n(st)).map(st => `${n(st)} ${t(st)}`);
       QFApp.alertDone(t('autorunDone'), parts.join(', ') || t('autorunDone'));
       if (QFApp.sayKey) setTimeout(() => QFApp.sayKey(n('fail') ? 'sayAutorunFail' : 'sayAutorunDone', { n: n('fail') }), 900);
+      if (QFApp.deepAfterAutorun) QFApp.deepAfterAutorun(ar.queue);   // 2.3.0: dig into what failed
     }
     const s = QFApp.current(); if (s && ar.queue.includes(s.id)) QFApp.rerender();
     paint();
