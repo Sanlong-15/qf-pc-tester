@@ -26,11 +26,14 @@
     const ran = D.AREAS.filter(a => deep[a]);
     const causes = QFApp.deepCauses ? QFApp.deepCauses() : [];
     const rec = causes.filter(x => x.level !== 'low').map(x => ({ name: t('price_' + x.fix), usd: +prices[x.fix] > 0 ? +prices[x.fix] : null, fix: x.fix }));   // low confidence: shown, not priced
+    const gf = QFApp.guide && QFApp.guide.fix();   // 2.7.0: what the hand tests proved
+    if (gf && !rec.some(r => r.fix === gf)) rec.push({ name: t('price_' + gf), usd: +prices[gf] > 0 ? +prices[gf] : null, fix: gf });
     const money = L.money({ parts: rec.filter(r => r.usd).map(r => ({ qty: 1, usd: r.usd })), labour: 0, rate: +info.rielRate || 4100 });
     const bdeep = st.before && st.before.deep;
     const cmp = bdeep ? D.compareDeep(bdeep, deep) : {};
     const fixedAreas = Object.keys(cmp).filter(a => cmp[a] === 'fixed' || cmp[a] === 'better');
-    const fixesDone = (st.fixes || []).filter(x => x.ok);
+    // each repair once; from the Auto run only those that are really finished
+    const fixesDone = [...new Set((st.fixes || []).filter(x => x.ok && !(x.auto && st.auto)).map(x => x.key).concat(QFApp.auto ? QFApp.auto.fixedKeys() : []))];
 
     const page = h('div', { class: 'qf-card' },
       h('div', { class: 'qc-head' },
@@ -46,7 +49,7 @@
         h('table', { class: 'results' }, rec.map(r => h('tr', {}, h('td', { text: r.name }), h('td', { class: 'num', text: r.usd ? '$' + r.usd.toFixed(2) : t('cardNoPrice') }))),
           money.totalUsd > 0 ? h('tr', { class: 'total' }, h('th', { text: t('cardTotal') }), h('th', { class: 'num', text: `$${money.totalUsd.toFixed(2)}  ·  ${money.riel.toLocaleString()} ៛` })) : null)] : null,
       fixedAreas.length || fixesDone.length ? [h('h2', { text: t('cardFixed') }),
-        h('ul', {}, fixedAreas.map(a => h('li', { text: `${t('area_' + a)}: ${t('cmp_' + cmp[a])}` })), fixesDone.map(x => h('li', { text: t('fix_' + x.key) })))] : null,
+        h('ul', {}, fixedAreas.map(a => h('li', { text: `${t('area_' + a)}: ${t('cmp_' + cmp[a])}` })), fixesDone.map(k => h('li', { text: t('fix_' + k) })))] : null,
       info.qr && QFApp.qrSvg ? h('div', { class: 'qc-qr', html: QFApp.qrSvg(info.qr) }) : null);
 
     const msg = h('span', { class: 'help' });
@@ -63,7 +66,7 @@
       rec.some(r => r.usd) ? h('button', { class: 'btn', type: 'button', onclick: () => {
         const cu = st.customer || (st.customer = {});
         if (!Array.isArray(cu.parts)) cu.parts = [];
-        const add = D.quoteLines(causes.filter(x => x.level !== 'low'), prices, cu.parts, Object.fromEntries(causes.map(x => [x.fix, t('price_' + x.fix)])));
+        const add = D.quoteLines(rec, prices, cu.parts, Object.fromEntries(rec.map(x => [x.fix, x.name])));
         add.forEach(p => cu.parts.push(p)); QFApp.saveState();
         msg.textContent = t('cardAdded', { n: add.length });
       } }, QFIcon('plus'), t('cardAddQuote')) : null, msg);

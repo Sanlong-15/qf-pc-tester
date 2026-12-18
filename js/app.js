@@ -41,7 +41,7 @@
       else if (k === 'html') el.innerHTML = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
-    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    for (const kid of kids.flat(9)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     return el;
   }
   const stat = (labelKey, value, id) => h('div', { class: 'stat' }, h('div', { class: 'k', text: t(labelKey) }), h('div', { class: 'v', id, text: value == null ? '—' : value }));
@@ -132,16 +132,16 @@
         return n ? h('button', { class: 'btn retest-btn', type: 'button', title: t('retestHelp'), disabled: !!(window.QFApp.autorun && window.QFApp.autorun.state.running),
           onclick: () => window.QFApp.retestFailed() }, QFIcon('restart'), t('retestFailed', { n })) : null;
       })()));
-    let lastGroup = null;
+    let lastGroup = null, testNo = 0;
     list.forEach((s, i) => {
       const g = s.kind === 'test' ? (GROUPS[s.id] || 'grp_hardware') : null;
       if (g && g !== lastGroup) nav.append(h('div', { class: 'step-group', text: t(g) }));
       if (s.kind === 'deep') nav.append(h('div', { class: 'step-group', text: t('grp_deep') }));
       if (s.kind === 'report') nav.append(h('div', { class: 'step-group', text: t('grp_finish') }));
       lastGroup = g;
-      const r = s.kind === 'test' ? getResult(s.id).status : s.kind === 'deep' && window.QFApp.deepStatus ? window.QFApp.deepStatus() : null;
+      const r = s.kind === 'test' ? getResult(s.id).status : s.kind === 'deep' && window.QFApp.deepStatus ? window.QFApp.deepStatus() : s.kind === 'auto' ? window.QFApp.auto.dot() : null;
       nav.append(h('button', { class: 'step-link' + (i === current ? ' active' : ''), type: 'button', onclick: () => go(i) },
-        h('span', { class: 'step-num', text: s.kind === 'test' ? String(i) : '' }),
+        h('span', { class: 'step-num', text: s.kind === 'test' ? String(++testNo) : '' }),
         h('span', { class: 'step-name', text: t(s.titleKey) }),
         r ? h('span', { class: 'dot ' + r, title: t(r) }) : null));
     });
@@ -178,7 +178,7 @@
   function onShortcut(e) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.repeat) return;
     const s = vis()[current];
-    if (!s || s.id === 'keyboard' || document.querySelector('dialog[open], .color-overlay')) return;
+    if (!s || s.id === 'keyboard' || document.querySelector('dialog[open], .color-overlay, .qf-card-wrap')) return;
     const tg = e.target;
     if (tg && tg.closest && tg.closest('input, textarea, select, [contenteditable]')) return;
     if (e.altKey) { if (e.key === 'ArrowLeft' && current > 0) { e.preventDefault(); go(current - 1); } return; }
@@ -256,7 +256,7 @@
     const qrErr = h('div', { class: 'err-text' });
     // 2.4.0: usual price per repair (suggested on the Deep page and the customer card)
     const priceInputs = {};
-    const priceKeys = window.QFDeep ? [...new Set(window.QFDeep.CAUSES.map(c => c.fix))] : [];
+    const priceKeys = window.QFDeep ? [...new Set(window.QFDeep.CAUSES.map(c => c.fix).concat(window.QFGuide ? window.QFGuide.FIXES : []))] : [];
     const priceBox = priceKeys.length ? h('details', { class: 'card', style: 'margin-top:12px;padding:12px 14px' },
       h('summary', { text: t('priceListTitle') }), h('p', { class: 'help', text: t('priceListHelp') }),
       h('div', { class: 'grid2' }, priceKeys.map(k => {
@@ -362,7 +362,7 @@
   function boot() {
     // report is always last
     // form first, tests in group order, report last
-    const rank = s => (s.kind === 'form' ? -1 : s.kind === 'report' ? 999 : s.kind === 'deep' ? 998 : (ORDER.indexOf(s.id) + 1 || 500));
+    const rank = s => (s.kind === 'form' ? -2 : s.kind === 'auto' ? -1 : s.kind === 'report' ? 999 : s.kind === 'deep' ? 998 : (ORDER.indexOf(s.id) + 1 || 500));
     steps.sort((a, b) => rank(a) - rank(b));
     const badge = document.getElementById('modeBadge');
     const paintChrome = () => {
@@ -373,6 +373,7 @@
       const sb = document.getElementById('setBtn');
       sb.replaceChildren(QFIcon('settings')); sb.title = t('settingsTitle'); sb.setAttribute('aria-label', t('settingsTitle'));
       const shb = document.getElementById('shopBtn'); if (shb) QFIcon.set(shb, 'list', t('shopTitle'));
+      const rb = document.getElementById('recBtn'); if (rb) QFIcon.set(rb, 'folder', t('recTitle'));
       QFI18n.apply();
       paintUpdate();
     };
@@ -386,12 +387,14 @@
     applyTheme(localStorage.getItem('qf.theme') === 'dark' ? 'dark' : 'light');
     themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     document.getElementById('setBtn').onclick = openSettings;
+    const recBtn = document.getElementById('recBtn');
+    if (window.QFApp.openRecover) recBtn.onclick = () => window.QFApp.openRecover(); else recBtn.remove();
     const shopBtn = document.getElementById('shopBtn');
     if (qf && qf.history) shopBtn.onclick = () => window.QFApp.openShop(); else shopBtn.remove();
     document.getElementById('langBtn').onclick = () => QFI18n.setLang(QFI18n.getLang() === 'en' ? 'km' : 'en');
     document.getElementById('newBtn').onclick = () => {
       if (!confirm(t('newCustomerConfirm'))) return;
-      runCleanups(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); if (window.QFApp.deepStopAll) window.QFApp.deepStopAll(); state = blank(); save(); window.QFApp.state = state; go(0);
+      runCleanups(); if (window.QFApp.auto) window.QFApp.auto.stop(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); if (window.QFApp.deepStopAll) window.QFApp.deepStopAll(); state = blank(); save(); window.QFApp.state = state; go(0);
     };
     window.addEventListener('langchange', () => { paintChrome(); go(current); });
     window.addEventListener('keydown', onShortcut);
@@ -400,6 +403,7 @@
     checkForUpdate();
     checkAdmin();
     if (window.QFApp.startLive) window.QFApp.startLive();
+    if (window.QFApp.auto) window.QFApp.auto.resumeOnStart();   // 2.5.0: go on after the restart
     loadUsbShop().then(loadHistory).then(() => { if (history.length && vis()[current] && vis()[current].kind !== 'test') go(current); });
   }
 
@@ -490,6 +494,7 @@
     registerForm: def => steps.push(Object.assign({ kind: 'form' }, def)),
     registerReport: def => steps.push(Object.assign({ kind: 'report' }, def)),
     registerDeep: def => steps.push(Object.assign({ kind: 'deep' }, def)),
+    registerAuto: def => steps.push(Object.assign({ kind: 'auto' }, def)),
     sleep: ms => new Promise(r => setTimeout(r, ms))
   };
 })();

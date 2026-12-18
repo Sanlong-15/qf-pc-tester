@@ -61,6 +61,7 @@
     clearInterval(CD.timer);
     CD.timer = setInterval(() => {
       if (QFApp.state.startedAt !== key || QFApp.state.autoStartDone) { stopCountdown(); if (box.isConnected) box.remove(); return; }
+      if ((QFApp.current() || {}).id !== 'start') { QFApp.state.autoStartDone = true; QFApp.saveState(); stopCountdown(); return; }   // 3.2.0: the technician went on to something else: do not run beside it
       if (Date.now() >= CD.until) fire(); else if (box.isConnected) paint();
     }, 250);
     paint();
@@ -148,6 +149,10 @@
 
       el.append(
         h('h1', { text: t('startTitle') }),
+        QFApp.auto ? h('div', { class: 'card' }, QFApp.guide.picker(() => api.rerender(), QFApp.auto.running())) : '',
+        QFApp.auto ? h('button', { class: 'auto-hero', type: 'button', disabled: QFApp.auto.running(), onclick: () => {
+          state.autoStartDone = true; save(); stopCountdown(); QFApp.goTo('auto'); if (QFApp.auto.status() === 'idle') QFApp.auto.start(); } },
+          QFIcon('play'), h('span', {}, h('strong', { text: t('autoTitle') }), h('span', { text: t('autoHero') }))) : '',
         h('h2', { class: 'preset-title', text: t('presetLabel') }),
         h('div', { class: 'preset-grid', role: 'group', 'aria-label': t('presetLabel') },
           QFApp.PRESET_ORDER.map(p => {
@@ -160,7 +165,7 @@
         h('p', { class: 'kbd-help', html: t('kbdHelp') }),
         countdownBox(state, save, t) || '',
         h('div', { class: 'row', style: 'margin:-4px 0 16px' },
-          h('button', { class: 'btn primary', type: 'button', disabled: QFApp.autorun.state.running, onclick: () => { state.autoStartDone = true; save(); stopCountdown(); QFApp.autorun.start(); } }, QFIcon('play'), t('autorun')),
+          h('button', { class: 'btn' + (QFApp.auto ? '' : ' primary'), type: 'button', disabled: QFApp.autorun.state.running, onclick: () => { state.autoStartDone = true; save(); stopCountdown(); QFApp.autorun.start(); } }, QFIcon('play'), t('autorun')),
           h('button', { class: 'btn', type: 'button', onclick: () => QFApp.scanTicket(o => {
             Object.assign(c, { ticket: o.ticket || c.ticket, customerName: o.name || c.customerName, phone: o.phone || c.phone, repairNotes: o.problem || c.repairNotes });
             if (o.tech) c.technician = c.technician || o.tech;
@@ -168,6 +173,8 @@
             if (o.preset && o.preset !== QFApp.preset()) QFApp.setPreset(o.preset); else api.rerender();
           }) }, QFIcon('scan'), t('scanTicket')),
           h('button', { class: 'btn', type: 'button', onclick: () => QFApp.openIntake() }, QFIcon('tag'), t('intakeBtn')),
+          QFApp.openBoot ? h('button', { class: 'btn', type: 'button', onclick: () => QFApp.openBoot() }, QFIcon('alert'), t('boTitle')) : null,
+          QFApp.openRecover ? h('button', { class: 'btn', type: 'button', onclick: () => QFApp.openRecover() }, QFIcon('folder'), t('recTitle')) : null,
           h('span', { class: 'help', style: 'margin:0', text: t('autorunHelp') })),
         back,
         h('div', { class: 'card' }, h('div', { class: 'grid2' },

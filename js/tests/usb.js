@@ -77,8 +77,8 @@
         try {
           const r = await qf.usbSpeedTest(fresh.mount);
           const used = new Set(speeds.map(x => x.port));
-          speeds.push({ port: PORTS.find(p => !used.has(p)) || 'pOther', cls: L.usbClass({ linkMbps: r.linkMbps, writeMBs: r.writeMBs }) || 'usb2slow',
-            link: r.linkMbps || null, mbs: r.writeMBs || null, want3: false });
+          speeds.push({ port: PORTS.find(p => !used.has(p)) || 'pOther', cls: L.usbClass({ linkMbps: r.linkMbps, writeMBs: r.writeMBs, readMBs: r.readMBs }) || 'usb2slow',
+            link: r.linkMbps || null, mbs: Math.max(r.writeMBs || 0, r.readMBs || 0) || null, want3: false });
           saveSpeeds();
           spStatus.textContent = t('spDone');
         } catch (e) { spStatus.className = 'warn'; spStatus.textContent = t('spFail', { err: String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }); }

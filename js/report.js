@@ -93,12 +93,13 @@
           const w = QFApp.num(((results.storage || {}).details || {}).write); if (w != null) scores.diskWrite = w;
           const wf = window.QFLogic.wifiDbm(((results.internet || {}).details || {}).wifiSignal); if (wf != null) scores.wifi = wf;
           const cw = QFApp.num(((results.battery || {}).details || {}).chargerW); if (cw != null) scores.chargerW = cw;
+          if (window.QFDeep.metrics) Object.assign(scores, window.QFDeep.metrics(results, state.deep));   // 3.4.0: remembered for other PCs of this model
           const f = await qf.savePdf(fileName(), { ticket: c.ticket, customer: c.customerName, phone: c.phone, preset: QFApp.preset(),
             verdict, model: sys.model, serial: sys.serial, tech: c.technician, scores, warrantyUntil: wUntil, totalUsd: money.totalUsd });
           saveMsg.append(h('div', { class: 'ok-msg' }, QFIcon('check'), ' ', t('savedTo', { file: f.name }), ' ',
             h('button', { class: 'btn', type: 'button', onclick: () => qf.showReport(f.name) }, QFIcon('folder'), t('showInFolder'))));
           lastSaved = f.name;
-          if (state.deep && Object.keys(state.deep).length && qf.saveDeepText && QFApp.deepTechText) {   // technician detail next to the PDF
+          if (((state.deep && Object.keys(state.deep).length) || state.auto) && qf.saveDeepText && QFApp.deepTechText) {   // technician detail next to the PDF
             qf.saveDeepText(f.name, QFApp.deepTechText()).then(r => saveMsg.append(h('div', { class: 'help', text: t('deepTechSaved', { name: r.name }) }))).catch(() => {});
           }
           loadHistory();
@@ -191,10 +192,11 @@
           qf && qf.tgReady ? readyBtn : null,
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn big', type: 'button', title: t('beforeHelp'), onclick: () => {
+            if (QFApp.auto && QFApp.auto.running()) { alert(t('autoBusy')); return; }
             if (!confirm(t('beforeConfirm'))) return;
             state.before = { date: new Date().toISOString(), preset: QFApp.preset(), results: JSON.parse(JSON.stringify(state.results)),
               deep: state.deep ? JSON.parse(JSON.stringify(state.deep)) : null };   // 2.4.0: deep results too
-            state.results = {}; state.deep = {};
+            state.results = {}; state.deep = {}; delete state.auto;   // its repairs stay in "Repairs done"
             api.save(); QFApp.go(0);
           } }, QFIcon('restart'), t('saveBefore'))),
         before ? h('div', { class: 'ok-msg no-print', style: 'max-width:820px;margin-bottom:12px' }, QFIcon('check'), ' ',
@@ -237,6 +239,9 @@
                 h('td', { text: detailText(r, s.id) }),
                 h('td', { text: r.note || '' }));
             })),
+          QFApp.recoverReport ? QFApp.recoverReport() : null,
+          QFApp.guide ? QFApp.guide.report() : null,
+          QFApp.auto ? QFApp.auto.report() : null,
           QFApp.deepReport ? QFApp.deepReport() : null,
           paid,
           graph ? h('div', { class: 'graph-block' }, h('h3', { text: t('stressGraph') }), h('div', { html: graph }),

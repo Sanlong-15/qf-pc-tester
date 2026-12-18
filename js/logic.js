@@ -120,9 +120,10 @@
     return 'ok';
   }
   /** USB port class from OS link speed (Mb/s) or a timed write (MB/s). */
-  function usbClass({ linkMbps, writeMBs } = {}) {
+  function usbClass({ linkMbps, writeMBs, readMBs } = {}) {
     if (Number.isFinite(linkMbps) && linkMbps > 0) return linkMbps >= 5000 ? 'usb3' : 'usb2';
-    if (Number.isFinite(writeMBs) && writeMBs > 0) return writeMBs >= 40 ? 'usb3' : 'usb2slow';
+    const best = Math.max(Number.isFinite(writeMBs) ? writeMBs : 0, Number.isFinite(readMBs) ? readMBs : 0);   // USB 2 cannot do more than about 42 MB/s
+    if (best > 0) return best >= 45 || (!(readMBs > 0) && best >= 40) ? 'usb3' : readMBs >= 25 ? 'usb2' : 'usb2slow';
     return null;
   }
   /** Wi-Fi signal text ("-48 dBm" or "75%") → dBm. */
@@ -392,6 +393,14 @@
   const numOrNull = v => (v == null || v === '' || !Number.isFinite(+v) ? null : +v);
 
   /** One `smartctl -a --json` result -> Disk, or null when there is no device. */
+  const gbps = s => { const v = s && s.units_per_second * s.bits_per_unit / 1e9; return v > 0 ? Math.round(v * 10) / 10 : null; };
+  /** TB written to the disk in its life. Only from fields with a known unit; null = the disk does not say. */
+  function writtenTB(j, nv) {
+    let sectors = null; if (nv && nv.data_units_written > 0) sectors = nv.data_units_written * 1000;
+    for (const pg of (j.ata_device_statistics || {}).pages || []) for (const r of pg.table || []) if (sectors == null && /^logical sectors written$/i.test(r.name || '') && +r.value > 0) sectors = +r.value;
+    if (sectors == null) { const a = ((j.ata_smart_attributes || {}).table || []).find(x => x.id === 241 && /^total_lbas_written$/i.test(x.name || '')); if (a && a.raw && +a.raw.value > 1e6) sectors = +a.raw.value; }
+    return sectors == null ? null : Math.round(sectors * 512 / 1e12 * 10) / 10;
+  }
   function parseSmartctl(j) {
     if (!j || !j.device) return null;
     const nv = j.nvme_smart_health_information_log || null;
@@ -417,6 +426,8 @@
       lifeLeft: used == null ? null : Math.max(0, Math.min(100, 100 - used)),
       hours: first((j.power_on_time || {}).hours, nv && nv.power_on_hours),
       temp: first((j.temperature || {}).current, nv && nv.temperature),
+      cycles: first(j.power_cycle_count, nv && nv.power_cycles), writtenTB: writtenTB(j, nv), vendor: (j.nvme_pci_vendor || {}).id || null, firmware: j.firmware_version || null,   // 3.2.0
+      linkNow: gbps((j.interface_speed || {}).current), linkMax: gbps((j.interface_speed || {}).max),
       source: 'smartctl'
     };
   }
