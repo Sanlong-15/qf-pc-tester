@@ -7,7 +7,7 @@
   let box = null, S = null;
   const gb = b => (b >= 1e8 ? Math.round(b / 1e8) / 10 : Math.round(b / 1e7) / 100), size = b => (b >= 1e12 ? Math.round(b / 1e11) / 10 + ' TB' : b >= 1e9 ? gb(b) + ' GB' : b >= 1e6 ? Math.round(b / 1e5) / 10 + ' MB' : Math.max(1, Math.round(b / 1000)) + ' KB'), mb = b => Math.round(b / 1048576 * 10) / 10;
   const btn = (text, icon, fn, o = {}) => h('button', Object.assign({ type: 'button', class: 'btn' + (o.primary ? ' primary' : '') + (o.big ? ' big' : ''), disabled: !!o.off, onclick: fn }, o.attrs || {}), icon ? QFIcon(icon) : null, text);
-  const errText = e => (t('recErr_' + e) !== 'recErr_' + e ? t('recErr_' + e) : t('recErr_other', { err: e }));
+  const SAME = { EPERM: 'EACCES', EROFS: 'EACCES', EBUSY: 'EACCES', ENODEV: 'noDisk', ENXIO: 'noDisk', ENOSPC: 'noSpace' }, errText = e => (SAME[e] ? errText(SAME[e]) : t('recErr_' + e) !== 'recErr_' + e ? t('recErr_' + e) : t('recErr_other', { err: e }));
   const one0 = src => ({ src: src || null, slow: false, pick: false, here: false, sys: false, res: false, saved: null });
   const fresh = () => ({ view: 'one', one: one0(), disks: null, disk: null, note: null, work: null, sum: null, filter: { group: '', state: '', q: '', sort: 'name', existing: false, folder: null, orig: false, opens: '' }, off: 0, grid: false, open: new Set(), kids: {}, thumbs: new Map(), url: null, self: null, list: null, pick: null, pv: null, deepDone: false, saved: null });
 
@@ -16,9 +16,11 @@
     if (QFApp.auto && QFApp.auto.running()) { alert(t('autoBusy')); return; }
     // the automatic tests write to the disk (speed test): on the customer's own PC that could destroy lost files
     QFApp.state.autoStartDone = true; QFApp.state.recoverOpened = true; QFApp.saveState(); if (QFApp.autorun && QFApp.autorun.state.running) QFApp.autorun.stop();
-    S = fresh(); box = h('div', { class: 'qf-card-wrap rec no-print', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('recTitle') }); document.body.append(box); paint(); look();
+    S = fresh(); box = h('div', { class: 'qf-card-wrap rec no-print', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('recTitle') }); document.body.append(box); rest(true); paint(); look();
   }
-  async function close() { if (S.work && !confirm(t('recLeave'))) return; const b = box; freeUrl(); box = null; b.remove(); await qf.recClose().catch(() => {}); QFApp.rerender(); }
+  /** 4.0.1 the page behind cannot be reached by the keyboard while this one is open. */
+  const rest = on => { for (const x of document.body.children) if (x !== box) x.inert = on; };
+  async function close() { if (S.work && !confirm(t('recLeave'))) return; const b = box; freeUrl(); box = null; b.remove(); rest(false); await qf.recClose().catch(() => {}); QFApp.rerender(); }
 
   const freeUrl = () => { if (S && S.url) { URL.revokeObjectURL(S.url); S.url = null; } };
 
@@ -63,7 +65,7 @@
     const d = now && !fresh1.length ? now : fresh1[0] || now || l.find(x => x.usb) || l[0]; o.src = d ? { id: d.id, name: d.model, d } : null; clearTimeout(poll); if (!d && !r.na && !r.imagesOnly && !r.error) { const me = S; poll = setTimeout(() => { if (me === S && box && S.view === 'one' && !S.work && !S.one.pick) look(true); }, 6000); }
   }
   const lnk = (text, fn) => h('button', { type: 'button', class: 'one-lnk', onclick: fn }, text), big = (text, fn, cls) => h('button', { type: 'button', class: 'one-o ' + (cls || ''), disabled: !fn, onclick: fn }, text), say = (text, cls) => (text ? h('p', { class: cls || 'one-q', text }) : null), tickBox = (on, text, fn) => { const i = h('input', { type: 'checkbox', onchange: e => fn(e.target.checked) }); i.checked = on; return h('label', { class: 'one-tick' }, i, h('span', { text })); };
-  const num = x => Number(x || 0).toLocaleString('en-US');
+  const num = x => Number(x || 0).toLocaleString('en-US'), t1 = (k, n, v) => { const x = t(k, Object.assign({ n: num(n) }, v)); return n === 1 ? x.replace(/\bfiles\b/, 'file').replace(/\bwere\b/, 'was').replace(/^1 of them are\b/, '1 of them is').replace(/\bfile are\b/, 'file is').replace(/^are\b/, 'is') : x; };
   async function choose() { const o = S.one, r = await qf.recChoose({ here: o.here, sys: o.sys }); if (!box) return; if (r.result) S.sum = Object.assign({}, r.result, { auto: S.sum && S.sum.auto, source: S.sum && S.sum.source }); paint(); }
   async function seeFiles() { S.view = 'files'; S.off = 0; S.filter.existing = S.one.here; S.grid = false; await branch(null); await load(); }
   async function oneSave() {
@@ -80,12 +82,12 @@
   }
   function doneView() {
     const o = S.one, s = S.sum, c = s.one || {}, x = o.saved, sel = s.selected.n, found = (c.good || 0) + (c.look || 0), g = c.groups || {}, left = ((s.auto && s.auto.steps) || []).filter(q => q.state === 'skipped' || q.state === 'failed');
-    if (x) return [h('h2', { text: t('onSaved', { n: num(x.saved) }) }), big(t('recOpenFolder'), () => qf.recShow(x.dir), 'k'), x.look ? say(t('onLook', { n: num(x.look) })) : null, x.full ? say(t('recFull'), 'one-warn') : null, x.failed ? say(t('recSavedFailed', { n: num(x.failed) }), 'one-warn') : null, x.stopped ? say(t('onSaveStopped'), 'one-warn') : null, h('div', { class: 'one-links' }, lnk(t('onNext'), next), lnk(t('onSee'), seeFiles))];
+    if (x) return [h('h2', { text: t1('onSaved', x.saved) }), big(t('recOpenFolder'), () => qf.recShow(x.dir), 'k'), x.look ? say(t1('onLook', x.look)) : null, x.full ? say(t('recFull'), 'one-warn') : null, x.failed ? say(t('recSavedFailed', { n: num(x.failed) }), 'one-warn') : null, x.stopped ? say(t('onSaveStopped'), 'one-warn') : null, h('div', { class: 'one-links' }, lnk(t('onNext'), next), lnk(t('onSee'), seeFiles))];
     if (S.note && S.note.auto) return [h('h2', { text: t('onWeakNow') }), big(t('onGetCopy'), () => auto(S.last.id, S.last.name, S.last.d, 'failing', [])), say(t('raWeakNow')), say(t('raNeed', { gb: Math.ceil(((S.last.d || {}).size || 0) / 1e9) })), found ? lnk(t('onSee'), seeFiles) : null];
-    return [h('h2', { text: found ? t('onFound', { n: num(found) }) : t('onNoneFound') }), found ? say(GROUPS.filter(k => g[k]).map(k => `${num(g[k])} ${t('recG_' + k)}`).join('  ·  ')) : null, sel ? big(t('onSave', { n: num(sel) }), oneSave) : big(t('onSee'), seeFiles), sel ? say(t('onSaveTo', { size: size(s.selected.bytes) })) : say(t(c.here ? 'onNoneHere' : 'onNoneHelp')),
-      found ? h('div', { class: 'one-num' }, h('span', {}, h('b', { text: num(c.good) }), t('onGood')), c.look ? h('span', {}, h('b', { text: num(c.look) }), t('onCheck')) : null, c.bad ? h('span', {}, h('b', { text: num(c.bad) }), t('onBad')) : null) : null,
-      h('div', { class: 'one-links' }, sel ? lnk(t('onSee'), seeFiles) : null, left.length ? lnk(t('raGoOn'), () => auto(S.disk.id, S.disk.name, S.disk.d, '', [])) : null, lnk(t('onNext'), next)),
-      h('div', { class: 'one-more' }, c.here ? tickBox(o.here, t('onHere', { n: num(c.here), size: size(c.hereBytes) }), v => { o.here = v; choose(); }) : null, c.sys ? tickBox(o.sys, t('onSys', { n: num(c.sys) }), v => { o.sys = v; choose(); }) : null),
+    return [h('h2', { text: found ? t1('onFound', found) : t('onNoneFound') }), found ? say(GROUPS.filter(k => g[k]).map(k => `${num(g[k])} ${t('recG_' + k)}`).join('  ·  ')) : null, sel ? big(t1('onSave', sel), oneSave) : big(t('onNext'), next), sel ? say(t('onSaveTo', { size: size(s.selected.bytes) })) : say(t(c.here ? 'onNoneHere' : 'onNoneHelp')),
+      found ? h('div', { class: 'one-num' }, h('span', {}, h('b', { text: num(c.good) }), ' ', t1('onGood', c.good)), c.look ? h('span', {}, h('b', { text: num(c.look) }), ' ', t1('onCheck', c.look)) : null, c.bad ? h('span', {}, h('b', { text: num(c.bad) }), ' ', t1('onBad', c.bad)) : null) : null,
+      h('div', { class: 'one-links' }, sel ? lnk(t('onSee'), seeFiles) : null, left.length ? lnk(t('raGoOn'), () => auto(S.disk.id, S.disk.name, S.disk.d, '', [])) : null, sel ? lnk(t('onNext'), next) : null),
+      h('div', { class: 'one-more' }, c.here ? tickBox(o.here, t1('onHere', c.here, { size: size(c.hereBytes) }), v => { o.here = v; choose(); }) : null, c.sys ? tickBox(o.sys, t1('onSys', c.sys), v => { o.sys = v; choose(); }) : null),
       s.ransom ? say(t('onVirus'), 'one-warn') : null, s.trim ? say(t('recTrim'), 'one-warn') : null, s.vols.some(v => v.type === 'BitLocker') ? say(t('recBitlocker'), 'one-warn') : null, left.length ? say(t('raNotAll', { list: left.map(q => t('raS_' + q.id)).join(', ') }), 'one-warn') : null];
   }
   async function next() { await qf.recClose().catch(() => {}); S = fresh(); paint(); look(); }
@@ -272,13 +274,13 @@
     S.pv = p.result || { kind: 'none' }; if (S.pv.data) S.url = URL.createObjectURL(new Blob([S.pv.data], { type: S.pv.mime })); paint(); if (S.pv.kind === 'none') peek(r);
   }
   /** 4.0.0 no own view: the small picture this PC makes itself. */
-  async function peek(r) { const me = S; S.pv = { kind: 'wait' }; paint(); const p = await qf.recPeek(r.id).catch(() => ({})); if (me !== S || S.pick !== r || !box) return; if (p && p.result) { freeUrl(); S.pv = { kind: 'image', mine: true, mime: p.result.mime }; S.url = URL.createObjectURL(new Blob([p.result.data], { type: p.result.mime })); } else S.pv = { kind: 'none', why: p && p.error }; paint(); }
+  async function peek(r) { const me = S; const old = S.pv || {}; if (old.open === false || r.group === 'audio') return; S.pv = { kind: 'wait' }; paint(); const p = await qf.recPeek(r.id).catch(() => ({})); if (me !== S || S.pick !== r || !box) return; if (p && p.result) { freeUrl(); S.pv = { kind: 'image', mine: true, mime: p.result.mime }; S.url = URL.createObjectURL(new Blob([p.result.data], { type: p.result.mime })); } else S.pv = { kind: 'none', why: p && p.error }; paint(); }
   async function openFile(r, b) { b.disabled = true; const x = await qf.recOpenFile(r.id).catch(e => ({ error: e.message })); b.disabled = false; if (x.error && box) { S.pvNote = errText(x.error); paint(); S.pvNote = ''; } }
   function previewView() {
     const r = S.pick, p = S.pv; if (!r) return h('p', { class: 'help', text: t('recPreview') });
     const broken = e => { if (p.kind === 'image') e.target.replaceWith(h('p', { class: 'warn', text: t('recPreviewBad') })); else if (S.pv === p) peek(r); };
-    const v = !p ? h('p', { class: 'help', text: '…' }) : p.kind === 'wait' ? h('p', { class: 'help', text: t('onPeek') }) : p.kind === 'image' ? h('img', { src: S.url, alt: r.name, onerror: broken }) : p.kind === 'video' ? h('video', { src: S.url, controls: true, onerror: broken }) : p.kind === 'audio' ? h('audio', { src: S.url, controls: true, onerror: broken }) : p.kind === 'pdf' ? h('iframe', { src: S.url + '#toolbar=0', title: r.name }) : p.kind === 'text' ? h('pre', { text: p.text }) : p.kind === 'list' ? h('div', {}, h('p', { class: 'help', text: t('onInside', { n: p.total }) }), h('pre', { text: p.names.join('\n') })) : h('p', { class: 'help', text: p.why === 'program' ? t('recErr_program') : t('onNoView') });
-    return h('div', {}, v, h('b', { text: r.name }), h('div', { class: 'help small', text: [size(r.size), r.mtime ? new Date(r.mtime).toLocaleString() : '', t('recS_' + r.state)].filter(Boolean).join(' · ') }), stateChip(r), p && p.kind !== 'wait' && p.why !== 'program' ? h('div', { class: 'rec-do' }, btn(t('onOpenPc'), 'play', e => openFile(r, e.currentTarget))) : null, S.pvNote ? h('p', { class: 'warn', text: S.pvNote }) : null);
+    const v = !p ? h('p', { class: 'help', text: '…' }) : p.kind === 'wait' ? h('p', { class: 'help', text: t('onPeek') }) : p.kind === 'image' ? h('img', { src: S.url, alt: r.name, onerror: broken }) : p.kind === 'video' ? h('video', { src: S.url, controls: true, onerror: broken }) : p.kind === 'audio' ? h('audio', { src: S.url, controls: true, onerror: broken }) : p.kind === 'pdf' ? h('iframe', { src: S.url + '#toolbar=0', title: r.name }) : p.kind === 'text' ? h('pre', { text: p.text }) : p.kind === 'list' ? h('div', {}, h('p', { class: 'help', text: t('onInside', { n: p.total }) }), h('pre', { text: p.names.join('\n') })) : h('p', { class: 'help', text: t(p.program || p.why === 'program' ? 'recErr_program' : p.open === false || p.why === 'noView' ? 'recErr_noView' : 'onNoView') });
+    return h('div', {}, v, h('b', { text: r.name }), h('div', { class: 'help small', text: [size(r.size), r.mtime ? new Date(r.mtime).toLocaleString() : '', t('recS_' + r.state)].filter(Boolean).join(' · ') }), stateChip(r), p && p.kind !== 'wait' && p.open !== false && !/^(program|noView)$/.test(p.why || '') ? h('div', { class: 'rec-do' }, btn(t('onOpenPc'), 'play', e => openFile(r, e.currentTarget))) : null, S.pvNote ? h('p', { class: 'warn', text: S.pvNote }) : null);
   }
   // ---------- folders ----------
   const nodeKey = (vol, path) => vol + '|' + (path == null ? '*' : path);
@@ -329,7 +331,7 @@
   }
   function paint() {
     if (!box) return; const n = S.note, y = box.scrollTop;
-    const one = S.view === 'one'; box.classList.toggle('one', one); if (one) { box.replaceChildren(workEl = h('div', { class: 'one-in' }, oneView())); if (y) box.scrollTop = y; return; }
+    const one = S.view === 'one'; box.classList.toggle('one', one); if (one) { const had = box.contains(document.activeElement), key = had && document.activeElement.className.startsWith('one-o'); box.replaceChildren(workEl = h('div', { class: 'one-in' }, oneView())); if (y) box.scrollTop = y; if (key || (had && !box.contains(document.activeElement))) { const b = box.querySelector('button.one-o:not(:disabled)'); if (b) b.focus({ preventScroll: true }); } return; }
     workEl = S.work ? h('div', { class: 'card rec-work' }) : null; if (workEl) workEl.append(...workView().filter(Boolean));
     box.replaceChildren(h('div', { class: 'rec-in' }, h('div', { class: 'row' }, btn(t('recBack'), 'arrowLeft', close), h('h1', { text: t('recTitle') })), h('p', { class: 'help', text: t('recHelp') }),
       n ? h('div', { class: n.session ? 'card' : n.bad ? 'err' : n.good ? 'ok-msg' : 'warn', role: 'status' }, n.text(), ' ', n.scan ? btn(t('recScanCopy'), 'play', () => ask(n.scan.id, n.scan.name, { image: true }), { primary: true }) : null, n.dir ? btn(t('recOpenFolder'), 'folder', () => qf.recShow(n.dir)) : null, n.session ? goOn(n.session.session, n.session.id, n.session.name, { image: true }) : null, n.session ? h('div', { class: 'row rec-do' }, btn(t('ra1'), 'search', () => ask(n.session.id, n.session.name, { image: true }), { primary: true })) : null, n.auto && S.last ? btn(t('raCopyNow'), 'save', () => auto(S.last.id, S.last.name, S.last.d, 'failing', S.last.want), { primary: true }) : null, n.copy && S.disk.d && !S.disk.d.image ? btn(t('recCopy'), 'save', () => copy(S.disk.d), { primary: true }) : null) : null,

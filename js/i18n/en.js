@@ -2412,6 +2412,11 @@ const d = {
   onInside: "Inside: {n}",
   recErr_program: "Programs and scripts are not opened here, because they could be a virus. You can save the file.",
   recErr_noProgram: "This PC has no program for this kind of file. Save it and open it on a PC that has the program.",
+  recErr_noView: "This kind of file cannot be shown here. Save it and open it with its own program.",
+  recErr_empty: "This file or disk is empty.",
+  recErr_EACCES: "Windows does not allow writing in that folder. Choose another folder.",
+  recErr_ENOENT: "The file or folder is gone. Choose again.",
+  recErr_EIO: "The disk cannot be read at this place. If it is slow or noisy, press \"The disk is slow, noisy or disconnects\".",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
