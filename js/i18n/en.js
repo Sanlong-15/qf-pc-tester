@@ -2417,6 +2417,9 @@ const d = {
   recErr_EACCES: "Windows does not allow writing in that folder. Choose another folder.",
   recErr_ENOENT: "The file or folder is gone. Choose again.",
   recErr_EIO: "The disk cannot be read at this place. If it is slow or noisy, press \"The disk is slow, noisy or disconnects\".",
+  onLocked: "{d} is locked by BitLocker",
+  onLockedHelp: "Windows encrypted this disk. Open it in \"This PC\" with the customer's password or the 48-digit recovery key (often at account.microsoft.com/devices/recoverykey), then press \"Look again\". Without the key nobody can read the files.",
+  onAnyway: "Try without the key",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;

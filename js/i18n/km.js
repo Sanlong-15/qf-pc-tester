@@ -2398,6 +2398,9 @@ const d = {
   recErr_EACCES: "Windows មិនអនុញ្ញាតឱ្យសរសេរក្នុងថតនោះទេ។ ជ្រើសថតផ្សេង។",
   recErr_ENOENT: "រកមិនឃើញឯកសារ ឬថតនោះទេ។ ជ្រើសម្ដងទៀត។",
   recErr_EIO: "មិនអាចអានថាសនៅកន្លែងនេះបានទេ។ បើវាយឺត ឬមានសំឡេង ចុច \"ថាសយឺត មានសំឡេង ឬដាច់ៗ\"។",
+  onLocked: "{d} ត្រូវបានចាក់សោដោយ BitLocker",
+  onLockedHelp: "Windows បានអ៊ិនគ្រីបថាសនេះ។ បើកវាក្នុង \"This PC\" ដោយពាក្យសម្ងាត់របស់អតិថិជន ឬសោ 48 ខ្ទង់ (ច្រើនតែនៅ account.microsoft.com/devices/recoverykey) រួចចុច \"រកម្ដងទៀត\"។ បើគ្មានសោ គ្មាននរណាអាចអានឯកសារបានទេ។",
+  onAnyway: "សាកដោយគ្មានសោ",
   reportFooter: 'តេស្តដោយ QF PC Tester។ លទ្ធផលបង្ហាញពីស្ថានភាពនៅពេលតេស្ត។'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
