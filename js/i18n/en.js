@@ -1165,7 +1165,7 @@ const d = {
   recSavedDamaged: "{n} of them may be damaged: open some and check.",
   recSavedFailed: "{n} could not be saved. See \"Recovered files.csv\".",
   recOpenFolder: "Open the folder",
-  recErr_sameDisk: "That folder is on the customer's disk. Saving there would destroy the lost files. Choose another disk.",
+  recErr_sameDisk: "That folder is on the disk you are recovering. Saving there would destroy the lost files. Choose a folder on another disk or a USB stick.",
   recErr_noSpace: "Not enough free space there. Choose a bigger disk.",
   recErr_fat32: "That disk is FAT32 and cannot hold a file over 4 GB. Choose an NTFS or exFAT disk.",
   recErr_unknown: "Cannot tell which disk that folder is on, so nothing was written. Choose a folder on a normal drive.",
@@ -2481,6 +2481,12 @@ const d = {
   ckSmart: "Its own health report says it is failing.",
   ckHang: "It stopped answering in the test.",
   ckReads: "{n} places read: {bad} unreadable, {slow} very slow.",
+  recErr_noPlace: "There is no other disk with enough room. Connect a USB stick or a USB disk, then try again.",
+  onPlaces: "You can save to: {list}",
+  onNoPlace: "{size} must be saved, but there is no other disk with enough room. Connect a USB stick or a USB disk. The app never saves on the disk you are recovering.",
+  onPlaceAgain: "I connected a disk",
+  onNeedPlace: "You need a second disk for the found files: connect a USB stick or a USB disk now.",
+  onShut: "The files are locked by BitLocker",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
