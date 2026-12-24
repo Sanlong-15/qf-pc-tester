@@ -2379,7 +2379,7 @@ const d = {
   onNotSlow: "The disk works normally",
   onAnew: "Start from the beginning",
   onConnect: "Connect the customer's disk",
-  onConnectHelp: "USB stick, memory card, or a disk with a USB adapter. The app finds it by itself.",
+  onConnectHelp: "USB stick, memory card, CD or DVD, or a disk with a USB adapter. The app finds it by itself.",
   onAdmin: "Reading disks needs Administrator",
   onMac: "Open the copy of a disk",
   onWeak: "This disk is failing. The app copies it first and then works with the copy.",
@@ -2542,6 +2542,7 @@ const d = {
   recFixOkDb: "Saved as Excel",
   recFixDbPlaces: "Some places of the file are damaged, but no row there was found missing.",
   recFixDbGap: "Parts of the file are damaged: rows can be missing.",
+  onDisc: "Scratched disc? Clean it first with a soft cloth, straight from the middle to the edge. If places stay unreadable, try another CD / DVD drive too: some read much better.",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
