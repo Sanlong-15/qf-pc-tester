@@ -2543,6 +2543,8 @@ const d = {
   recFixDbPlaces: "Some places of the file are damaged, but no row there was found missing.",
   recFixDbGap: "Parts of the file are damaged: rows can be missing.",
   onDisc: "Scratched disc? Clean it first with a soft cloth, straight from the middle to the edge. If places stay unreadable, try another CD / DVD drive too: some read much better.",
+  recFixE_dbOld: "This database is from SQL Server 2005 or older. The app cannot read it. SQL Server 2008 to 2012 can open it and make a newer backup.",
+  recFixDbSets: "This file holds {n} backups. The newest complete one was used.",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
