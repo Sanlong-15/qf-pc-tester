@@ -2545,6 +2545,8 @@ const d = {
   onDisc: "Scratched disc? Clean it first with a soft cloth, straight from the middle to the edge. If places stay unreadable, try another CD / DVD drive too: some read much better.",
   recFixE_dbOld: "This database is from SQL Server 2005 or older. The app cannot read it. SQL Server 2008 to 2012 can open it and make a newer backup.",
   recFixDbSets: "This file holds {n} backups. The newest complete one was used.",
+  phPart: "A part of these is damaged in the backup: {list}. Everything that can still be read is here, some may be missing.",
+  phListOf: "the list of files",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
