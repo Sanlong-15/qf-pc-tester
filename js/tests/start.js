@@ -181,7 +181,8 @@
           field('customerName'), field('phone', 'tel'), field('ticket'), field('technician'),
           field('repairNotes', 'textarea', true))),
         paidBox || '', priceBox,
-        h('div', { class: 'card' }, h('h2', { text: t('systemInfo') }), sysBox));
+        h('div', { class: 'card' }, h('h2', { text: t('systemInfo') }), sysBox, QFApp.openHardware ? h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'btn primary', type: 'button', onclick: () => QFApp.openHardware() }, QFIcon('list'), t('hwOpen')), h('span', { class: 'help', style: 'margin:0', text: t('hwOpenHelp') })) : ''));
+      if (QFApp.hardwareBegin && !(window.QF_NO_HW)) setTimeout(() => QFApp.hardwareBegin(), 3000);   // 4.8.0 quietly: the parts of this PC when it came in
 
       if (state.system && state.system.os) { paintSys(); checkReturning(); }
       else {
