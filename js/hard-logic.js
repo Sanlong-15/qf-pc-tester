@@ -34,7 +34,7 @@
   const VRAM = [[/GTX 1050 Ti(?!.*(Laptop|Max-Q))/i, [4]], [/GTX 1060\b/i, [3, 5, 6]], [/GTX 1070\b/i, [8]], [/GTX 1080 Ti/i, [11]], [/GTX 1080\b(?! Ti)/i, [8]], [/GTX 1650\b/i, [4]], [/GTX 1660\b/i, [6]], [/GTX 960\b(?!M)/i, [2, 4]], [/GTX 970\b(?!M)/i, [4]], [/GTX 980 Ti/i, [6]], [/GTX 750 Ti/i, [1, 2, 4]], [/RTX 2060\b/i, [6, 8, 12]], [/RTX 2070\b/i, [8]], [/RTX 2080 Ti/i, [11]], [/RTX 3060 Ti/i, [8]], [/RTX 3070\b/i, [8]], [/RX 570\b/i, [4, 8, 16]], [/RX 580\b/i, [4, 8, 16]], [/RX 5700\b/i, [8]], [/RX 6600\b/i, [8]]];
   const DX12 = /\b(GTX (9[56-8]0|10[3-8]0|16[56]0)|GT 1030|RTX \d{4}|RX (5[5-9]00|6\d00|7\d00))\b(?!M)/i;
   function gpuCheck(g) {
-    const n = g.name || ''; if (DX12.test(n) && g.level && g.level < 12 && (g.wddm == null || g.wddm >= 2)) return { code: 'gpuFake', level: 'problem', vars: { name: n, level: g.level } };
+    const n = g.name || ''; if (DX12.test(n) && g.level && g.level < 12 && g.wddm >= 2) return { code: 'gpuFake', level: 'problem', vars: { name: n, level: g.level } };
     const v = VRAM.find(([r]) => r.test(n)), gb = g.vramMB ? Math.round(g.vramMB / 1024) : null; if (v && gb && !v[1].includes(gb)) return { code: 'gpuVram', level: 'warn', vars: { name: n, gb, usual: v[1].join(' / ') } }; return DX12.test(n) && g.level >= 12 ? { ok: true } : null;
   }
   // NVMe maker numbers (PCI ID list): a big brand always carries its own
@@ -58,7 +58,7 @@
   // ---- area 28: board, slots and ports ----
   function analyzeBoard(f) {
     if (f.na) return naResult(f.na); const out = [], list = [], put = (level, name, note, vars) => list.push({ level, name, note, vars });
-    (f.pci || []).forEach(p => { const few = p.lanes < p.maxLanes, low = p.gpu ? f.desktop && p.lanes <= 4 && p.maxLanes >= 8 : few || (p.gen && p.maxGen && p.gen < p.maxGen && p.gen <= 2); if (low) out.push(F(p.gpu ? 'slotGpu' : 'slotSsd', 'warn', { name: p.name, now: 'x' + p.lanes + (p.gen ? ' gen ' + p.gen : ''), max: 'x' + p.maxLanes + (p.maxGen ? ' gen ' + p.maxGen : '') })); put(low ? 'warn' : 'ok', p.name, 'bdSlot', { now: 'x' + p.lanes, max: 'x' + p.maxLanes }); });
+    (f.pci || []).filter(p => p && p.lanes > 0 && p.maxLanes > 0).forEach(p => { const few = p.lanes < p.maxLanes, low = p.gpu ? f.desktop && p.lanes <= 4 && p.maxLanes >= 8 : few || (p.gen && p.maxGen && p.gen < p.maxGen && p.gen <= 2); if (low) out.push(F(p.gpu ? 'slotGpu' : 'slotSsd', 'warn', { name: p.name, now: 'x' + p.lanes + (p.gen ? ' gen ' + p.gen : ''), max: 'x' + p.maxLanes + (p.maxGen ? ' gen ' + p.maxGen : '') })); put(low ? 'warn' : 'ok', p.name, 'bdSlot', { now: 'x' + p.lanes, max: 'x' + p.maxLanes }); });
     (f.disks || []).filter(d => d.linkNow && d.linkMax).forEach(d => { const slow = d.type === 'SSD' && d.linkNow < d.linkMax && d.linkMax >= 6; if (slow) out.push(F('sataSlow', 'warn', { name: d.model, now: d.linkNow, max: d.linkMax })); put(slow ? 'warn' : 'ok', d.model, 'bdSata', { now: d.linkNow, max: d.linkMax }); });
     const R = f.ram || [], sum = R.reduce((a, x) => a + x.gb, 0); if (sum && f.seenGB && sum - f.seenGB > Math.max(1.5, sum * 0.3)) out.push(F('ramMissing', 'problem', { sum, seen: f.seenGB }));
     const slow = R.filter(x => x.now && x.speed && x.now < x.speed * 0.9 && x.now > 500 && Math.abs(x.now * 2 / x.speed - 1) > 0.05);   // exactly half = the same speed in another unit
@@ -75,7 +75,7 @@
   }
   /** speeds: MB/s of each 256 MB written. The start is the fast part; the end is what a big copy really feels like. */
   function analyzeDiskwrite(f) {
-    if (f.na) return naResult(f.na); const out = [], s = f.speeds || [], mid = a => a.slice().sort((x, y) => x - y)[a.length >> 1]; if (f.bad) out.push(F('writeBad', 'problem', { n: f.bad })); if (s.length < 4) return finish(out, 'writeOk', { gb: f.gb, mbs: s.length ? mid(s) : '?' });
+    if (f.na) return naResult(f.na); const out = [], s = f.speeds || [], mid = a => a.slice().sort((x, y) => x - y)[a.length >> 1]; if (f.bad) out.push(F('writeBad', 'problem', { n: f.bad })); if (!f.bad && !s.length && !(f.gb > 0)) return naResult('notRun'); if (s.length < 4) return finish(out, 'writeOk', { gb: f.gb, mbs: s.length ? mid(s) : '?' });
     const q = Math.max(1, Math.floor(s.length / 5)), first = mid(s.slice(0, q)), end = mid(s.slice(-q)), at = s.findIndex((v, i) => i >= q && v < first * 0.5 && mid(s.slice(i, i + 4)) < first * 0.5), gb = at < 0 ? null : Math.round(at * (f.per || 256) / 1024 * 10) / 10;
     if (f.ssd && end < 60) out.push(F('writeCrawl', 'problem', { from: first, to: end, gb: gb == null ? 0 : gb })); else if (f.ssd && end < first * 0.4 && end < 300) out.push(F('writeDrop', 'warn', { from: first, to: end, gb: gb == null ? '?' : gb })); else if (!f.ssd && end < 25) out.push(F('writeSlowHdd', 'warn', { to: end }));
     return finish(out, 'writeOk', { gb: f.gb, mbs: end });

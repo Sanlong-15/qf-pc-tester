@@ -270,6 +270,7 @@
     const vars = { tested: Math.round((num(f.testedMB) || 0) / 1024 * 10) / 10, total: Math.round((num(f.totalMB) || 0) / 1024 * 10) / 10, pct, passes: num(f.passes) || 0 };
     if (num(f.errors) > 0) return finish([F('ramErrors', 'problem', Object.assign({ n: f.errors }, vars))]);
     if (!(num(f.passes) >= 1)) return naResult('notRun');
+    if (!(num(f.testedMB) > 0)) return naResult('lowFree');   // 4.5.3 no memory was free: nothing was tested
     return finish([F('ramOk', 'ok', vars)]);
   }
 
@@ -459,7 +460,7 @@
     const out = [];
     if (f.audioSvc === 'stopped') out.push(F('audioSvcOff', 'problem'));
     // code 22 = turned off on purpose (often a camera, for privacy): not a fault
-    (f.problems || []).filter(p => DEV_CLASS.test(p.cls || '') && +p.code !== 22).slice(0, 5).forEach(p => out.push(F('devError', 'problem', { name: p.name, code: p.code })));
+    (f.problems || []).filter(p => DEV_CLASS.test(p.cls || '') && +p.code > 0 && +p.code !== 22).slice(0, 5).forEach(p => out.push(F('devError', 'problem', { name: p.name, code: p.code })));
     const usb = (f.problems || []).filter(p => /^usb|usbhub|usbccgp/i.test(p.cls || '') && +p.code === 43);
     if (usb.length) out.push(F('usbPortFault', 'warn', { n: usb.length }, usb.map(u => u.name).join('; ')));
     if (/deny/i.test(f.camPrivacy || '')) out.push(F('camBlocked', 'warn'));
@@ -505,7 +506,7 @@
     if (f.na) return naResult(f.na);
     const out = [], s = f.samples || [];
     if (f.hasBattery) {
-      const pl = s.map(x => !!x.plugged), off = s.filter((x, i) => !pl[i] && pl.slice(0, i).includes(true) && pl.slice(i).includes(true));
+      const pl = s.map(x => (x.plugged == null || x.plugged === '' ? null : !!x.plugged)), off = s.filter((x, i) => pl[i] === false && pl.slice(0, i).includes(true) && pl.slice(i).includes(true));
       const gaps = off.length >= 2 || off.some(x => num(x.drainW) > 0) ? off.length : 0;   // a single one may be a failed reading, unless the battery was really draining
       if (gaps) out.push(F('chargerDrop', 'problem', { n: gaps }));
       const on = s.filter(x => x.plugged), drain = on.filter(x => num(x.drainW) > 3);

@@ -2547,6 +2547,7 @@ const d = {
   recFixDbSets: "This file holds {n} backups. The newest complete one was used.",
   phPart: "A part of these is damaged in the backup: {list}. Everything that can still be read is here, some may be missing.",
   phListOf: "the list of files",
+  na_driveGone: "The drive was taken out during the test. Put it in again and start once more.",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;

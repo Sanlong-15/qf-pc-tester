@@ -64,7 +64,7 @@
   }
 
   function startBlock(f) {
-    return f && f.hasBattery && f.ac === false && f.percent != null && f.percent < 50 ? 'charger' : null;
+    return f && f.hasBattery && ((f.ac === false && (f.percent == null || f.percent < 50)) || (f.ac == null && f.percent != null && f.percent < 50)) ? 'charger' : null;   // 4.5.3 on battery and nobody knows how full: ask for the charger
   }
 
   const ramSuspected = (list, results) => has(list, ['bsod:ram', 'crashMixed', 'wheaCorrected', 'wheaFatal']) || ['fail', 'warn'].includes(st(results, 'memory'));
@@ -103,7 +103,7 @@
   // Never turned off: protection, sound, touchpad, graphics, keyboard and Khmer input, Bluetooth, printers' status, backup / cloud sync, remote support.
   const KEEP = /defend|security|antivir|anti-?virus|norton|symantec|mcafee|kasper|avast|avg|eset|egui|bitdefend|trend ?micro|sophos|malwarebytes|mbam|panda|webroot|firewall|vpn|realtek|rtk|rthdv|audio|sound|dolby|nahimic|waves|maxx|synaptics|syntp|elan|etd|touchpad|alps|apoint|nvidia|nvcpl|nvbackend|radeon|\bamd|cnext|igfx|intel|graphics|hotkey|keyboard|keyman|khmer|nida|unikey|\bime\b|ctfmon|input|bluetooth|btw|fingerprint|battery|power|thermal|fan|onedrive|google ?drive|googledrivefs|dropbox|icloud|backup|sync|teamviewer|anydesk|rustdesk|qf pc tester/i;
   const base = s => String(s || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').trim().toLowerCase();
-  const exesIn = cmd => (String(cmd || '').match(/[^\\/"<>|:*?]+\.exe/gi) || []).map(base);
+  const exesIn = cmd => (String(cmd || '').slice(0, 4000).match(/[^\\/"<>|:*?]+\.exe/gi) || []).map(base);
   /** Start-up entries that Windows itself measured as slow (>= 5 s). Exact program names only. Returns [{ id, name, measured }]. */
   function pickSlowStartup(findings, items) {
     const slow = (findings || []).filter(f => f.code === 'bootItemSlow' && f.vars && f.vars.kind === 'app').map(f => f.vars.name);

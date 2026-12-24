@@ -447,6 +447,7 @@
   // ---- 2.0.0: software health and system info ----
   /** Windows Security Center productState: 0x1000 = enabled, 0x10 = definitions out of date. */
   function avState(s) {
+    if (s == null || s === '') return { on: null, upToDate: null };   // 4.5.3 not told: no judgement
     const n = +s || 0;
     return { on: (n & 0x1000) !== 0, upToDate: (n & 0x10) === 0 };
   }
@@ -457,7 +458,7 @@
     if (Array.isArray(av)) {
       const on = av.filter(a => a && a.on);
       if (!av.length) reasons.push('avNone');
-      else if (!on.length) reasons.push('avOff');
+      else if (!on.length) { if (!av.some(a => a && a.on == null)) reasons.push('avOff'); }
       else if (!on.some(a => a.upToDate)) reasons.push('avOld');
     }
     if (lastUpdateDays != null && lastUpdateDays > 90) reasons.push('updOld');

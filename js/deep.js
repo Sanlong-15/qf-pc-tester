@@ -155,7 +155,9 @@
   function models(force) { const s = QFApp.state.system || {}, deep = store(); if (!D.analyzeModels || !s.model) return force ? { na: 'noModel' } : null; return { model: s.model, serial: s.serial, ticket: (QFApp.state.customer || {}).ticket, now: D.metrics(QFApp.state.results, deep), history: QFApp.history }; }
   function refreshModels() { const f = models(); if (!f) return; const r = D.analyzeModels(f); if (r.na) { if (store().models && store().models.by === 'auto') delete store().models; return; } store().models = { level: r.level, na: null, findings: r.findings, list: r.list, ranAt: new Date().toISOString(), by: 'auto', detail: JSON.stringify(f.now) }; }
   /** A result that arrives later: after a restart or a power cut. */
-  function keep(area, facts, by) { const r = D[ANALYZE[area]](facts); store()[area] = { level: r.level, na: r.na || null, findings: r.findings, ranAt: facts.at || new Date().toISOString(), by, detail: techDetail(facts) }; QFApp.saveState(); QFApp.renderNav(); paint(); }
+  /** 4.5.3 An answer of Windows that nobody expected never stops the whole run: this area then says "could not be read". */
+  function judge(area, facts) { const f = D[ANALYZE[area]]; try { return f(facts); } catch (e) { console.warn('judge ' + area, e); return f({ na: 'error' }); } }
+  function keep(area, facts, by) { const r = judge(area, facts); store()[area] = { level: r.level, na: r.na || null, findings: r.findings, ranAt: facts.at || new Date().toISOString(), by, detail: techDetail(facts) }; QFApp.saveState(); QFApp.renderNav(); paint(); }
   async function runArea(area, by) {
     if (!can() || live[area]) return;
     const session = QFApp.state.startedAt;
@@ -189,7 +191,7 @@
     delete live[area];
     if (facts && (facts.na === 'stopped' || facts.na === 'busy')) { paint(); return; }   // keep the previous result
     if (QFApp.state.startedAt !== session) { paint(); return; }   // "New customer" was pressed meanwhile: not this customer's result
-    const r = D[ANALYZE[area]](facts || { na: 'error' });
+    const r = judge(area, facts || { na: 'error' });
     store()[area] = { level: r.level, na: r.na || null, findings: r.findings, lines: r.lines, list: r.list, ranAt: new Date().toISOString(), by: by || 'button', detail: techDetail(facts) };
     if (area !== 'models') refreshModels();
     QFApp.saveState(); QFApp.renderNav(); paint();
