@@ -180,7 +180,7 @@
         h('div', { class: 'card' }, h('div', { class: 'grid2' },
           field('customerName'), field('phone', 'tel'), field('ticket'), field('technician'),
           field('repairNotes', 'textarea', true))),
-        paidBox, priceBox,
+        paidBox || '', priceBox,
         h('div', { class: 'card' }, h('h2', { text: t('systemInfo') }), sysBox));
 
       if (state.system && state.system.os) { paintSys(); checkReturning(); }

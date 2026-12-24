@@ -422,6 +422,8 @@
   const fixLine = x => `${new Date(x.at).toLocaleTimeString()} · ${t('fix_' + x.key)} · ${x.ok ? t('fixDone') : t('fixFailed', { err: x.error || '' })}` +
     (x.freedMB ? ' · ' + t('fixFreed', { gb: Math.round(x.freedMB / 102.4) / 10 }) : '') + (x.items && x.items.length ? ' · ' + x.items.join(', ') : '');
   const ITEM_NAME = (key, i) => (['cleanJunk', 'macCaches', 'macTrash'].includes(key) ? t('junk_' + i.id) + (i.sizeMB != null ? ` (${Math.round(i.sizeMB / 102.4) / 10} GB)` : '') : (i.kind ? t('pl_' + i.kind) + ': ' : '') + i.name + (i.cmd ? ' — ' + i.cmd : ''));
+  /** 4.6.0 The reason in words; a code of the program only when there are none. */
+  const fixWhy = c => (c === 'admin' ? t('fixNeedAdmin') : has('autoErr_' + c) ? t('autoErr_' + c) : has('autoWhy_' + c) ? t('autoWhy_' + c) : t('fixFailed', { err: c || '' }));
   async function openFix(key) {
     if (!qf || !qf.fixPreview || fixBusy) return;
     if (QFApp.auto && QFApp.auto.running()) { alert(t('autoBusy')); return; }   // one repair at a time
@@ -439,15 +441,15 @@
     const status = h('div', { class: 'help' }), bar = h('div', { class: 'progress' }, h('i', { style: 'width:0%' }));
     const doBtn = h('button', { class: 'btn primary', type: 'button' }, t('fixDo'));
     const cancel = h('button', { class: 'btn', type: 'button', onclick: () => { if (fixBusy === key && qf.fixStop) qf.fixStop(key); else dlg.close(); } }, t('fixCancel'));
-    dlg.append(h('h2', { text: t('fix_' + key) }), h('p', { text: t('fixh_' + key) }), h('p', { class: 'warn', text: t('fixWillChange') }),
-      pickable ? h('div', { class: 'fix-items' }, h('b', { text: t('fixChoose') }), items.map((i, n) => h('label', { class: 'check-line' + (i.level ? ' lvl-' + i.level : '') }, boxes[n], ' ', ITEM_NAME(key, i)))) : null,
+    dlg.append(h('h2', { text: t('fix_' + key) }), h('p', { text: t('fixh_' + key) }), h('p', { class: 'warn', text: pickable ? t('fixWillChange') : t('fixWillChange').replace(/\s*[:៖]\s*$/, '.') }),
+      pickable ? h('div', { class: 'fix-items' }, h('b', { text: t('fixChoose') }), items.map((i, n) => h('label', { class: 'check-line' + (i.level ? ' lvl-' + i.level : '') }, boxes[n], ' ', ITEM_NAME(key, i)))) : '',
       h('p', { class: 'help small', text: t('fixUndoLabel') + ': ' + t(UNDO[key] || 'fixu_none') }), bar, status,
       h('div', { class: 'deep-actions' }, doBtn, cancel));
     document.body.append(dlg); dlg.showModal();
     dlg.addEventListener('close', () => dlg.remove());
     doBtn.onclick = async () => {
       const ids = pickable ? boxes.filter(b => b.checked).map(b => b.dataset.id) : [];
-      if (pickable && !ids.length) return;
+      if (pickable && !ids.length) { status.textContent = t('fixTickFirst'); return; }
       doBtn.disabled = true; fixBusy = key; paint();
       const off = qf.onEvent ? qf.onEvent(ev => { if (ev && ev.type === 'fix-progress' && ev.key === key) bar.firstChild.style.width = Math.max(0, Math.min(100, ev.pct)) + '%'; }) : null;
       try {
@@ -460,7 +462,7 @@
           status.textContent = rp.ok ? t(rp.recent ? 'fixRestoreRecent' : 'fixRestoreOk') : '';
         }
         const p2 = await qf.fixPreview(key).catch(e => ({ ok: false, error: e.message }));   // fresh preview right before running: only these ids are accepted
-        if (!p2.ok) { status.textContent = t('fixFailed', { err: p2.error || p2.na || '' }); return; }
+        if (!p2.ok) { status.textContent = fixWhy(p2.na || p2.error); return; }
         status.textContent = t('fixRunning');
         QFApp.state.fixRunning = key; QFApp.saveState();   // if the app is closed now, the next start repairs the services
         const r = await qf.fixRun(key, ids).catch(e => ({ ok: false, error: e.message }));
@@ -473,7 +475,7 @@
           QFApp.saveState();
         }
         status.textContent = r.ok ? t('fixDone') + (r.freedMB ? ' · ' + t('fixFreed', { gb: Math.round(r.freedMB / 102.4) / 10 }) : '') + (r.cannotRepair ? ' · ' + t('fixCannotRepair') : '') + (key === 'memDiag' && r.ok ? ' · ' + t('fixRestart') : '')
-          : t('fixFailed', { err: r.error || '' });
+          : fixWhy(r.stopped ? 'stopped' : r.error);
         bar.firstChild.style.width = '100%';
         if (r.ok && AREA_AFTER[key]) runArea(AREA_AFTER[key], 'afterFix');   // check again
       } finally {

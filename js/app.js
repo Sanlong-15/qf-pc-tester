@@ -312,7 +312,7 @@
         rm.hidden = !i.set;
       };
       const saveBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
-        if (!token.value.trim()) return;
+        if (!token.value.trim()) { token.focus(); return; }
         saveBtn.disabled = true; st.textContent = t('tgChecking');
         try { paintTg(await qf.tgSetToken(token.value.trim(), auto.checked)); token.value = ''; }
         catch (err) { st.textContent = t('tgBadToken', { err: String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }); st.className = 'help err-text'; }

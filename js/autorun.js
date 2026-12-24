@@ -128,9 +128,9 @@
   const ar = { notDone: [], running: false, queue: [], index: -1, progress: 0, cancel: false, finished: false, stopped: false, byHand: [], box: null };
 
   /** Tests this repair type would auto-run now (skips manual results and tests already done). */
+  const own = () => ORDER.filter(id => QFApp.inPreset(id) && (QFApp.qf || !NEEDS_DESKTOP.includes(id)) && QFApp.steps.some(s => s.id === id));   // all automatic tests of this repair type
   function plan() {
-    return ORDER.filter(id => QFApp.inPreset(id) && (QFApp.qf || !NEEDS_DESKTOP.includes(id)) && QFApp.steps.some(s => s.id === id))
-      .filter(id => { const r = QFApp.getResult(id); return !r.manual && !(r.details || {})[DONE_KEY[id]] && r.status !== 'na'; });
+    return own().filter(id => { const r = QFApp.getResult(id); return !r.manual && !(r.details || {})[DONE_KEY[id]] && r.status !== 'na'; });
   }
   function byHand() {
     const out = [];
@@ -174,7 +174,7 @@
     const s = QFApp.current(); if (s && ar.queue.includes(s.id)) QFApp.rerender();
     paint();
   }
-  function stop() { if (ar.running) ar.cancel = true; else close(); }
+  function stop() { if (ar.running) { ar.cancel = true; paint(); } else close(); }
   function close() { if (ar.box) ar.box.remove(); ar.box = null; clearInterval(ar.timer); ar.timer = 0; ar.finished = ar.stopped = false; }
 
   function paint() {
@@ -185,7 +185,7 @@
     }
     const name = id => t((QFApp.steps.find(s => s.id === id) || {}).titleKey || id);
     if (!ar.running && !ar.finished && !ar.stopped) {
-      ar.box.replaceChildren(h('h3', {}, QFIcon('play'), t('autorunTitle')), h('p', { class: 'help', text: t('autorunNothing') }),
+      ar.box.replaceChildren(h('h3', {}, QFIcon('play'), t('autorunTitle')), h('p', { class: 'help', text: t(own().length ? 'autorunAllDone' : 'autorunNothing') }),
         h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: close }, t('autorunClose'))));
       return;
     }
@@ -201,7 +201,7 @@
       ar.canvas || null,
       ar.notDone.length ? h('div', { class: 'warn', style: 'margin:0 0 8px', text: t('autorunNotDone', { list: ar.notDone.map(name).join(', ') }) }) : null,
       ar.byHand.length ? h('p', { class: 'help', style: 'margin:0 0 8px', text: t('autorunByHand', { list: ar.byHand.join(', ') }) }) : null,
-      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: stop }, ar.running ? QFIcon('stop') : null, t(ar.running ? 'autorunStop' : 'autorunClose')))].filter(Boolean));
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', disabled: ar.running && ar.cancel, onclick: stop }, ar.running ? QFIcon('stop') : null, t(ar.running ? (ar.cancel ? 'recStopping' : 'autorunStop') : 'autorunClose')))].filter(Boolean));
   }
   window.addEventListener('langchange', () => { if (ar.box) paint(); });
 
