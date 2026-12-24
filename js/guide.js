@@ -13,7 +13,7 @@
   function picker(onChange, disabled) {
     return h('div', { class: 'guide-pick' }, h('b', { text: t('guideAsk') }), h('div', { class: 'guide-chips', role: 'group', 'aria-label': t('guideAsk') },
       Object.keys(G.COMPLAINTS).map(k => h('button', { type: 'button', class: 'btn guide-chip' + (complaint() === k ? ' on' : ''), 'aria-pressed': String(complaint() === k), disabled: !!disabled || !!(QFApp.prove && QFApp.prove.running()),
-        onclick: () => set({ complaint: complaint() === k ? null : k, answers: {}, proof: {}, mem: {}, stop: null, hand: null, wait: null, note: null, busy: false }, onChange) }, t('cp_' + k)))));
+        onclick: () => set({ complaint: complaint() === k ? null : k, answers: {}, proof: {}, mem: {}, stop: null, hand: null, who: null, wait: null, note: null, busy: false }, onChange) }, t('cp_' + k)))));
   }
   /** A question the check answered is shown as the finding, never as a hand test that somebody did. */
   const answerLine = p => {

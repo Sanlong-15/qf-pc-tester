@@ -10,8 +10,9 @@
 
   // ---------- measuring ----------
   const until = async (sec, fn) => { const t0 = Date.now(), all = sec * 1000 / FAST; let r = null; while (!X.cancel && !r && Date.now() - t0 < all) { r = await fn(); const e = (Date.now() - t0) / all; X.pct = Math.min(100, Math.round(e * 100)); X.eta = Math.max(0, Math.round(sec * (1 - e))); paint(); if (!r) await sleep(1000 / FAST); } return r; };
-  const energy = async () => { const e = await within(qf.getBatteryEnergy(), 20000) || {}; return { battery: !!e.hasBattery, plugged: e.hasBattery ? !!e.plugged : true, pct: e.pct == null ? null : e.pct, w: e.rateW == null ? null : e.rateW }; };
-  const chargeNow = async () => { const c = await within(qf.getCharger(), 20000) || {}; return { battery: !!c.hasBattery, plugged: !!c.plugged, pct: c.pct == null ? null : c.pct, chargeW: c.rateW == null ? null : c.rateW }; };
+  const ac = async () => (qf.acNow ? within(qf.acNow(), 3000) : null);   // 4.9.1 the system knows it at once, the battery answers later
+  const energy = async () => { const e = await within(qf.getBatteryEnergy(), 20000) || {}, on = await ac(); return { battery: !!e.hasBattery, plugged: e.hasBattery ? (on == null ? !!e.plugged : on) : true, pct: e.pct == null ? null : e.pct, w: e.rateW == null ? null : e.rateW }; };
+  const chargeNow = async () => { const c = await within(qf.getCharger(), 20000) || {}, on = await ac(); return { battery: !!c.hasBattery, plugged: on == null ? !!c.plugged : on, pct: c.pct == null ? null : c.pct, chargeW: c.rateW == null ? null : c.rateW }; };
   const usb = async () => { const u = await within(qf.getUsb(), 20000), n = {}; (Array.isArray(u) ? u : []).forEach(d => { const k = d.name || '?'; n[k] = (n[k] || 0) + 1; }); return n; };
   async function camera() {
     if (qf.askMedia && !(await qf.askMedia('camera'))) return { ok: false, blocked: true }; let list = []; try { list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { /* none */ } let black = false, blocked = false;
@@ -57,7 +58,7 @@
   /** Measure this question again from the beginning. Deaths of other questions stay known. */
   function again(q) { if (st().stop && st().stop.unseen === 'pvNeverOff') { save({ mem: {}, proof: {}, answers: {}, stop: null, hand: null }); return go(X.redraw); } const m = Object.assign({}, st().mem); delete m[q]; save({ mem: m, stop: null, hand: null }); go(X.redraw); }
   /** An answer by hand, or a changed one: what was measured from there on no longer counts. */
-  function forget(q, order) { const keep = order.slice(0, order.indexOf(q)), only = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => keep.includes(k))); save({ proof: only(st().proof), mem: Object.assign(only(st().mem), st().mem && st().mem[q] ? { [q]: st().mem[q] } : {}), stop: null, hand: null }); }
+  function forget(q, order) { const keep = order.slice(0, order.indexOf(q)), only = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => keep.includes(k))); save({ proof: only(st().proof), mem: Object.assign(only(st().mem), st().mem && st().mem[q] ? { [q]: st().mem[q] } : {}), stop: null, hand: null, who: null }); }
 
   // ---------- showing ----------
   function paint() { if (!X.el || !X.el.isConnected) return; const l = X.areas ? X.areas.filter(a => QFApp.deep.live[a]) : []; X.el.replaceChildren(h('p', { class: 'guide-text', role: 'status', text: l.length ? t('pvD_area', { name: l.map(a => t('area_' + a)).join(', ') }) : X.text }), h('div', { class: 'progress' + (X.pct == null ? ' busy' : '') }, h('i', { style: `width:${X.pct == null ? 100 : X.pct}%` })), X.eta != null ? h('p', { class: 'help', text: t('pvLeft', { min: Math.floor(X.eta / 60), sec: String(X.eta % 60).padStart(2, '0') }) }) : h('p', { class: 'help', text: t('pvWait') })); }
@@ -67,6 +68,7 @@
   /** The part of the card under the list of answers. w = walk(), byHand(q) = the Yes / No row. */
   function panel(w, onChange, byHand) {
     X.redraw = onChange; if (X.on) { X.el = h('div', { class: 'pv-live' }); setTimeout(paint, 0); return h('div', { class: 'pv' }, X.el, h('div', { class: 'row' }, big('pvStop', 'stop', stop))); }
+    const o = st().who; if (o && w.next === o.q) return h('div', { class: 'pv' }, h('p', { class: 'guide-text', role: 'status', text: t('pvWho', { sec: o.r.sec }) }), h('div', { class: 'row' }, big('pvSelf', 'check', () => { put(o.q, o.key, o.r); save({ who: null }); go(onChange, 'resume'); }), big('pvMe', 'x', () => { save({ who: null, note: 'pvClosed' }); onChange(); })));
     if (!w.next) return w.path.length ? null : h('div', { class: 'pv' }, big('pvGo', 'play', () => go(onChange), true)); const n = st().hand && st().hand.q === w.next ? st().hand : null, s = st().stop && st().stop.q === w.next ? st().stop : null;
     if (n) return h('div', { class: 'pv' }, n.warn ? h('div', { class: 'warn', role: 'alert', text: t(n.warn, n.vars) }) : null, h('p', { class: 'guide-text', text: t(n.text) }), h('div', { class: 'row' }, big('pvDone', 'check', () => done(false), true), n.fail ? big(n.fail, 'x', () => done(true)) : null), other(w, byHand));
     if (s) return h('div', { class: 'pv' }, s.unseen ? h('div', { class: 'hw-note', role: 'status' }, h('b', { text: t('pvUnseen') + ' ' }), t(s.unseen, s.vars)) : s.note ? h('p', { class: 'help', role: 'status', text: t(s.note, s.vars) }) : null, s.unseen ? h('p', { class: 'help', text: t('pvUnseenHelp') }) : h('p', { class: 'help', text: t('pvOnlyYou') }), s.unseen ? h('div', { class: 'row' }, big('pvAgain', 'restart', () => again(w.next), true)) : null, s.unseen ? other(w, byHand) : byHand(w.next));
@@ -78,6 +80,6 @@
 
   // ---------- after a start: did the PC turn off during the load? ----------
   if (qf.proveLast) setTimeout(async () => {
-    const wait = st().wait; if (!wait) return; const session = QFApp.state.startedAt, r = await qf.proveLast().catch(() => null); if (QFApp.state.startedAt !== session || !st().wait) return; const hit = r && r.died && r.tag === wait.q + ' ' + wait.key; save({ wait: null, note: hit ? null : 'pvClosed' }); QFApp.goTo('auto'); if (hit) { put(wait.q, wait.key, { died: true, sec: r.sec, maxT: r.maxT, plugged: r.plugged }); go(null, 'resume'); }
+    const wait = st().wait; if (!wait) return; const session = QFApp.state.startedAt, r = await qf.proveLast().catch(() => null); if (QFApp.state.startedAt !== session || !st().wait) return; const hit = r && r.died && r.tag === wait.q + ' ' + wait.key; save({ wait: null, note: hit ? null : 'pvClosed', who: hit ? { q: wait.q, key: wait.key, r: { died: true, sec: r.sec, maxT: r.maxT, plugged: r.plugged } } : null }); QFApp.goTo('auto');
   }, 900 / FAST);
 })();

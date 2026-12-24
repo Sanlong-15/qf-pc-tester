@@ -1003,7 +1003,7 @@ const d = {
   autoErr_noNewerDriver: "Windows Update has no newer driver for it. Get it from the maker's website.",
   guideAsk: "What does the customer say? (optional)",
   guideTitle: "Hand tests",
-  guideSafety: "Press the button: the app tests this PC by itself. Turn the PC off and unplug it before you open it.",
+  guideSafety: "Press the button: the app tests this PC by itself and tells you when you must do something.",
   guideYes: "Yes",
   guideNo: "No",
   guideAuto: "Already answered by the check: {what}",
@@ -2904,7 +2904,7 @@ const d = {
   pvWait: "Please wait.",
   pvD_look: "Looking at this PC …",
   pvD_area: "Checking: {name}",
-  pvD_load: "This PC works as hard as it can. Does it stay on?",
+  pvD_load: "This PC works as hard as it can. Does it stay on? Do not turn it off yourself.",
   pvD_charge: "Watching whether the battery charges …",
   pvD_idle: "Measuring how much power it uses while nobody works …",
   pvD_hw: "Counting the RAM sticks …",
@@ -3035,6 +3035,11 @@ const d = {
   gv_partDriver: "Windows or a driver is the likely fault, not the part. Reinstall the driver.",
   price_keyboardRepair: "Keyboard replacement",
   price_cameraRepair: "Camera replacement",
+  pvWho: "The PC turned off during the test, after {sec} seconds. Who turned it off?",
+  pvSelf: "It turned off by itself",
+  pvMe: "I turned it off",
+  pvHotButOn: "It stayed on for {min} minutes of hard work. The CPU reached {t} °C, which many laptops do under full work.",
+  pvHotKeeps: "It reaches {t} °C, but it stayed as fast as before for {min} minutes. Many laptops do this under full work.",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
