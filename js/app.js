@@ -394,7 +394,7 @@
     document.getElementById('langBtn').onclick = () => QFI18n.setLang(QFI18n.getLang() === 'en' ? 'km' : 'en');
     document.getElementById('newBtn').onclick = () => {
       if (!confirm(t('newCustomerConfirm'))) return;
-      runCleanups(); if (window.QFApp.auto) window.QFApp.auto.stop(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); if (window.QFApp.deepStopAll) window.QFApp.deepStopAll(); state = blank(); save(); window.QFApp.state = state; go(0);
+      runCleanups(); if (window.QFApp.prove && window.QFApp.prove.running()) window.QFApp.prove.stop(); if (window.QFApp.auto) window.QFApp.auto.stop(); if (window.QFApp.autorun) window.QFApp.autorun.stop(); if (window.QFApp.deepStopAll) window.QFApp.deepStopAll(); state = blank(); save(); window.QFApp.state = state; go(0);
     };
     window.addEventListener('langchange', () => { paintChrome(); go(current); });
     window.addEventListener('keydown', onShortcut);

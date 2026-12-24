@@ -62,7 +62,7 @@
     QFApp.setResult('microphone', { status: v.mic, details: { selfTest: r.left || r.right ? '✓' : '✗' } });
     return Object.assign({ txt }, r, v);
   }
-  QFApp.speakerSelfTest = selfTestAndMark;
+  QFApp.speakerSelfTest = selfTestAndMark; QFApp.soundCheck = speakerSelfTest; QFApp.playTone = tone;
 
   QFApp.registerTest({
     id: 'speakers', titleKey: 'step_speakers', helpKey: 'spkHelp',

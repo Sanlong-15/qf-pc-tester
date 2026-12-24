@@ -61,7 +61,7 @@
   /** A sensor read that never answers (broken WMI) must not hang the heat loop: give up after ms. */
   const withTimeout = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), sleep(ms).then(() => null)]);
   /** Something else loading the CPU (Auto-run, Cooling stress, virus scan, system file check) spoils the measurement. */
-  const otherLoad = self => !!((QFApp.autorun && QFApp.autorun.state.running) || localStorage.getItem('qf.stressRunning') || live.security || live.sysfiles || live.ram || (self !== 'heat' && live.heat) || (self !== 'parts' && live.parts) || (self !== 'burn' && live.burn) || (self !== 'gpu3d' && live.gpu3d) || live.diskwrite || live.cores);
+  const otherLoad = self => !!((QFApp.autorun && QFApp.autorun.state.running) || localStorage.getItem('qf.stressRunning') || live.security || live.sysfiles || live.ram || (self !== 'heat' && live.heat) || (self !== 'parts' && live.parts) || (self !== 'burn' && live.burn) || (self !== 'gpu3d' && live.gpu3d) || live.diskwrite || live.cores || (QFApp.prove && QFApp.prove.running() && self !== 'cores'));
   async function heatTest(minutes, onProg) {
     if (!QFApp.cpuLoad) return { na: 'notRun' };
     if (otherLoad('heat')) return { na: 'clash' };   // refuse to start beside another CPU load
@@ -552,7 +552,7 @@
   Object.assign(QFApp, {
     deepFinding: f => ({ title: findingTitle(f), advice: has('dpa_' + f.code) ? t('dpa_' + f.code, varsText(f.vars)) : '' }),
     deepStopAll, deepCauses: currentCauses, deepFixLine: fixLine, deepOpenFix: openFix,
-    deep: { keep, copyAllowed, runArea, runAreas, stopArea, live },
+    deep: { keep, copyAllowed, runArea, runAreas, stopArea, live, gpuCheck },
     deepStatus: () => D.stepLevel(store()) || 'pending',
     deepVerdict: () => D.stepLevel(store()),
     paintDeeper, deepAfterAutorun: afterAutorun, deepReport: reportSection, deepTechText: techText

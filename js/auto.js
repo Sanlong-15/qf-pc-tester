@@ -303,7 +303,7 @@
     } else if (st === 'idle') {
       out.push(h('div', { class: 'card' }, h('ul', { class: 'auto-what' }, ['autoWhat1', 'autoWhat2', 'autoWhat3', 'autoWhat4'].map(k => h('li', { text: t(qf.platform === 'darwin' && k === 'autoWhat2' ? 'autoWhat2mac' : k) }))),
         h('div', { class: 'depth', role: 'radiogroup', 'aria-label': t('depthTitle') }, ['quick', 'deep', 'night'].map(d => h('button', { class: 'btn guide-chip' + (depth() === d ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(depth() === d), onclick: () => { localStorage.setItem('qf.autoDepth', d); paint(); } }, h('b', { text: t('depth_' + d) }), ' ', t('autoDepth_' + d)))),
-        h('button', { class: 'btn primary big auto-go', type: 'button', disabled: X.starting, onclick: start }, QFIcon('play'), t(X.starting ? 'autoPreparing' : 'autoStart'))));
+        h('button', { class: 'btn primary big auto-go', type: 'button', disabled: X.starting || !!(QFApp.prove && QFApp.prove.running()), onclick: start }, QFIcon('play'), t(X.starting ? 'autoPreparing' : 'autoStart'))));
     } else {
       const s = summary();
       const msg = { done: ['ok-msg', 'autoPhase_done'], restart: ['warn', X.notRestarted ? 'autoNotRestarted' : 'autoPhase_restart'], stopped: ['warn', 'autoPhase_stopped'], interrupted: ['warn', 'autoPhase_interrupted'] }[st];
@@ -318,8 +318,7 @@
     }
     if (st !== 'running') {   // 2.7.0: complaint and hand tests
       const pick = QFApp.guide.picker(paint), tests = QFApp.guide.card(paint);
-      if (st === 'idle') out.unshift(h('div', { class: 'card' }, pick)); else out.push(h('div', { class: 'card' }, pick));
-      if (tests) out.push(tests);
+      if (st === 'idle') out.unshift(...[h('div', { class: 'card' }, pick), tests].filter(Boolean)); else out.push(...[h('div', { class: 'card' }, pick), tests].filter(Boolean));   // 4.9.0 the button stands right under the complaint
     }
     box.replaceChildren(...out);
   }

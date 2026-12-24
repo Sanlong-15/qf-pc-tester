@@ -17,7 +17,10 @@
     hot: { areas: ['hw'], long: ['heat'], start: 'hot1' },
     screen: { areas: ['gpu', 'drivers', 'devices'], long: [], start: 'scr1' },
     usb: { areas: ['devices', 'hw', 'parts'], long: [], start: 'usb1' },
-    popups: { areas: ['security', 'programs', 'autostart'], long: [], start: 'pop1' }
+    popups: { areas: ['security', 'programs', 'autostart'], long: [], start: 'pop1' },
+    drains: { areas: ['battery', 'slow'], long: [], start: 'bat1' },   // 4.9.0 the last three
+    keyboard: { areas: ['devices', 'drivers'], long: [], start: 'key1' },
+    camera: { areas: ['devices', 'drivers'], long: [], start: 'cam1' }
   };
   const Q = {
     slow1: { yes: 'slow2', no: v('programs') },
@@ -50,14 +53,20 @@
     usb2: { yes: v('usbPort'), no: 'usb3' },
     usb3: { yes: v('usbDriver'), no: v('usbPower') },
     pop1: { yes: 'pop2', no: v('malware'), auto: { no: ['threatActive', 'scanFound'] } },
-    pop2: { yes: v('browserFixed'), no: v('browserReset') }
+    pop2: { yes: v('browserFixed'), no: v('browserReset') },
+    bat1: { yes: v('battery'), no: 'bat2', auto: { yes: ['batWorn', 'batService', 'batDiesEarly', 'batSuddenOff'] } },
+    bat2: { yes: v('hungry'), no: v('batNormal') },
+    key1: { yes: v('keyboard'), no: v('partDriver') },
+    cam1: { yes: v('blocked'), no: 'cam2', auto: { yes: ['camBlocked'] } },
+    cam2: { yes: v('camera'), no: v('partDriver') }
   };
   // price key of each verdict (null = nothing to sell)
   const VERDICTS = {
     programs: 'startupTrim', hdd: 'ssdUpgrade', heat: 'cleanCooling', windows: 'windowsRepair', battery: 'batteryReplace', charger: 'chargerRepair', ram: 'ramReplace', board: 'boardRepair', driver: 'driverUpdate',
     disk: 'diskReplace', port: 'chargerRepair', chargeCircuit: 'boardRepair', jack: 'audioRepair', speaker: 'audioRepair', audioChip: 'audioRepair', soundDriver: 'driverUpdate', router: null, windowsNet: 'windowsRepair',
     antenna: 'wifiRepair', wifiCard: 'wifiRepair', fan: 'fanReplace', clean: 'cleanCooling', paste: 'cleanCooling', heatsink: 'fanReplace', gpu: 'gpuRepair', lcdCable: 'screenRepair', backlight: 'screenRepair', panel: 'screenRepair',
-    device: null, usbPort: 'usbRepair', usbPower: 'boardRepair', usbDriver: 'driverUpdate', browserFixed: null, browserReset: 'malwareClean', malware: 'malwareClean'
+    device: null, usbPort: 'usbRepair', usbPower: 'boardRepair', usbDriver: 'driverUpdate', browserFixed: null, browserReset: 'malwareClean', malware: 'malwareClean',
+    hungry: 'startupTrim', batNormal: null, keyboard: 'keyboardRepair', camera: 'cameraRepair', blocked: null, partDriver: 'driverUpdate'
   };
   const FIXES = [...new Set(Object.values(VERDICTS).filter(Boolean))];
 

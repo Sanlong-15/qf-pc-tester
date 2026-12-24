@@ -145,7 +145,7 @@
 
   /** only = optional list of test ids (Retest failed); otherwise every test this repair type would auto-run. */
   async function start(only) {
-    if (ar.running) return;
+    if (ar.running || (QFApp.prove && QFApp.prove.running())) return;
     const q = Array.isArray(only) ? plan().filter(id => only.includes(id)) : plan();
     Object.assign(ar, { notDone: [], queue: q, index: 0, progress: 0, cancel: false, finished: false, stopped: false, byHand: byHand() });
     ar.running = ar.queue.length > 0;
