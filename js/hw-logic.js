@@ -48,7 +48,7 @@
   /** Every part with its number (sure) or only its kind. */
   function parts(hw) {
     const out = [], add = (kind, name, serial, more) => { if (name || serial) out.push(Object.assign({ kind, name: name || '', serial: serial || '' }, more)); }; const b = hw.board || {}, c = (hw.cpu || [])[0];
-    add('board', [b.maker, b.model].filter(Boolean).join(' '), b.serial); if (c) add('cpu', c.name, ''); for (const r of (hw.ram || {}).sticks || []) add('ram', [r.maker, r.gb && r.gb + ' GB', r.type, r.part].filter(Boolean).join(' '), r.serial); for (const d of hw.disks || []) if (!d.usb) add('disk', [d.model, d.gb && d.gb + ' GB'].filter(Boolean).join(' '), d.serial, { nos: d.serials || null });
+    add('board', [b.maker, b.model].filter(Boolean).join(' '), b.serial); if (c) add('cpu', c.name, ''); for (const r of (hw.ram || {}).sticks || []) add('ram', [r.maker, r.gb && r.gb + ' GB', r.type, r.part].filter(Boolean).join(' '), r.serial); for (const d of hw.disks || []) add('disk', [d.model, d.gb && d.gb + ' GB'].filter(Boolean).join(' '), d.serial, { nos: d.serials || null, usb: !!d.usb });
     for (const g of hw.gpu || []) add('gpu', g.name, '', { dev: g.dev || null }); for (const s of hw.screens || []) if (s.internal) add('screen', [s.maker || s.code, s.panel || s.product].filter(Boolean).join(' '), s.serial ? s.code + s.product + s.serial : ''); for (const n of hw.net || []) if (n.kind === 'wifi' && !n.usb) add('wifi', n.name, realMac(n.mac), { dev: n.dev || null }); const t = hw.battery; if (t && t.present) add('battery', [t.maker, t.name].filter(Boolean).join(' '), t.serial, { weak: !!t.weak }); return out;
   }
   /** One name says less than the other, but nothing else: that is no proof of another part. */
@@ -59,13 +59,15 @@
   const numbers = (x, y) => { if (x.nos && y.nos) { const k = Object.keys(x.nos).filter(q => x.nos[q] && y.nos[q]); return k.length ? k.some(q => id(x.nos[q]) === id(y.nos[q])) : null; } return x.serial && y.serial ? id(x.serial) === id(y.serial) : null; };
   /** old, now: two readings of the same PC. -> [{ kind, what, was, now }]. A wrong "different" can make a shop accuse someone, so it is only said when it is sure:
       same = the same number (graphics: the same chip) | other = another number or another model | gone, new = Windows was asked, answered, and would always see it
+      usb = a disk that Windows calls USB, without the same number in the other reading: it can be built in or a stick from outside, so it is named and never judged
       untold = no number to compare | hid = Windows does not see it in one of the two readings, which has many harmless reasons. */
   function compare(old, now) {
     const a = parts(old), b = parts(now), out = [], kinds = [...new Set(a.concat(b).map(x => x.kind))], tell = x => (x ? { name: x.name, serial: x.serial } : null), open = k => [old, now].some(q => (q.failed || []).includes(ASKED[k]));
     for (const k of kinds) {
       let l = a.filter(x => x.kind === k), r = b.filter(x => x.kind === k); const pair = (what, f) => { l = l.filter(x => { const i = r.findIndex(y => f(x, y)); if (i < 0) return true; out.push({ kind: k, what, was: tell(x), now: tell(r.splice(i, 1)[0]) }); return false; }); };
       pair('same', (x, y) => numbers(x, y) === true); if (k === 'gpu') { pair('same', (x, y) => x.dev && x.dev === y.dev); pair('same', (x, y) => !(x.dev && y.dev) && id(x.name) === id(y.name)); } if (k === 'cpu') pair('same', (x, y) => id(x.name) === id(y.name));
-      const free = (x, y) => numbers(x, y) === null && !(k === 'gpu' && x.dev && y.dev); pair('untold', (x, y) => free(x, y) && id(x.name) === id(y.name)); pair('untold', (x, y) => free(x, y) && (x.weak || y.weak || (x.dev && x.dev === y.dev) || less(x.name, y.name)));
+      const free = (x, y) => numbers(x, y) === null && !x.usb === !y.usb && !(k === 'gpu' && x.dev && y.dev); pair('untold', (x, y) => free(x, y) && id(x.name) === id(y.name)); pair('untold', (x, y) => free(x, y) && (x.weak || y.weak || (x.dev && x.dev === y.dev) || less(x.name, y.name)));
+      if (!open(k)) { l = l.filter(x => !x.usb || !out.push({ kind: k, what: 'usb', was: tell(x), now: null })); r = r.filter(x => !x.usb || !out.push({ kind: k, what: 'usb', was: null, now: tell(x) })); }
       while (l.length && r.length) out.push({ kind: k, what: open(k) ? 'untold' : 'other', was: tell(l.shift()), now: tell(r.shift()) }); const shy = SHY[k] || open(k); l.forEach(x => out.push({ kind: k, what: shy ? 'hid' : 'gone', was: tell(x), now: null })); r.forEach(x => out.push({ kind: k, what: shy ? 'hid' : 'new', was: null, now: tell(x) }));
     } return out;
   }
@@ -95,5 +97,13 @@
     l.push('💻 ' + [c.brand, c.model].filter(Boolean).join(' ')); if (p.name) l.push('• CPU: ' + tm(p.name).replace(/ CPU(?= @)/, '') + (p.cores ? ` (${p.cores}/${p.threads || p.cores})` : '')); if (r.totalGB) l.push('• RAM: ' + r.totalGB + ' GB' + (s.type ? ' ' + s.type : '')); for (const d of own) l.push('• ' + (d.type === 'HDD' ? 'HDD' : 'SSD') + ': ' + gb(d.gb) + (d.type === 'NVMe' ? ' NVMe' : '') + (d.verdict === 'pass' ? ' – ' + t('hwH_pass') : '') + (d.lifeLeft != null ? ` (${d.lifeLeft} %)` : '')); if (g.length) l.push('• ' + t('hwS_gpu') + ': ' + g.join(' + ')); if (sc && sc.inch) l.push('• ' + t('hwS_screen') + ': ' + join(sc.inch + '"', sc.w && `${sc.w} × ${sc.h}`, sc.hz > 60 ? sc.hz + ' Hz' : null)); if (hw.battery && hw.battery.present && hw.battery.health != null) l.push('• ' + t('hwS_battery') + ': ' + hw.battery.health + ' %'); if (w.name) l.push('• ' + w.name + (w.activated ? ' ✓' : ''));
     l.push('', '💵 ' + t('hwPrice') + ': ' + (o.price || '')); if (o.shop || o.phone) l.push('📍 ' + [o.shop, o.phone].filter(Boolean).join(' · ')); return l.join('\n');
   }
-  return { clean, num, ramType, ramForm, ramMaker, diskBrand, screenMaker, gpuMaker, chipset, edid, hexBytes, realMac, wifi, upgrade, pcId, samePc, parts, compare, sections, saleText };
+  /** The list of compare() for the page and the sheet: what to show first, and the headline. Green ("good") only when every part is proven the same. */
+  function verdict(l) {
+    const of = w => l.filter(x => w.includes(x.what)), diff = of(['other', 'gone', 'new']), usb = of(['usb']), hid = of(['hid']), silent = of(['untold']), quiet = usb.length + hid.length + silent.length;
+    return { diff, first: diff.concat(usb, hid), rest: silent.concat(of(['same'])), quiet, good: !diff.length && !quiet, head: diff.length ? 'hwDiff' : usb.length ? 'hwUsbLook' : quiet ? 'hwNoDiff' : 'hwAllSame', usb: usb.length };
+  }
+  /** The words for one row. t = texts, name = how a part is written. */
+  const rowText = (x, t, name) => (x.what === 'other' ? t('hwC_other', { was: name(x.was), now: name(x.now) }) : x.what === 'gone' ? t('hwC_gone', { was: name(x.was) }) : x.what === 'new' ? t('hwC_new', { now: name(x.now) }) : x.what === 'hid' ? (x.was ? t('hwC_hid', { was: name(x.was) }) : t('hwC_seen', { now: name(x.now) })) : x.what === 'usb' ? (x.was ? t('hwC_usbwas', { was: name(x.was) }) : t('hwC_usbnow', { now: name(x.now) })) : null);
+
+  return { clean, num, ramType, ramForm, ramMaker, diskBrand, screenMaker, gpuMaker, chipset, edid, hexBytes, realMac, wifi, upgrade, pcId, samePc, parts, compare, verdict, rowText, sections, saleText };
 });

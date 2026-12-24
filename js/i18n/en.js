@@ -2880,6 +2880,10 @@ const d = {
   hwCh_hid: "not seen",
   hwC_hid: "before: {was}. Windows does not see it now. This does not mean that it was taken out: a driver may be missing, it may be switched off, or the lid is closed.",
   hwC_seen: "now: {now}. Windows did not see it before. This does not mean that it is new: a driver may have been missing.",
+  hwCh_usb: "not compared",
+  hwUsbLook: "No other part looks different. Please look at the USB disks yourself.",
+  hwC_usbwas: "before: {was}. This disk is not there now. Windows calls it a USB disk, so the app does not know if it was inside the PC or only plugged in from outside.",
+  hwC_usbnow: "now: {now}. This disk was not there before. Windows calls it a USB disk, so the app does not know if it is inside the PC or only plugged in from outside.",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
