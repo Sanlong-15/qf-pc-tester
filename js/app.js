@@ -364,9 +364,9 @@
     // form first, tests in group order, report last
     const rank = s => (s.kind === 'form' ? -2 : s.kind === 'auto' ? -1 : s.kind === 'report' ? 999 : s.kind === 'deep' ? 998 : (ORDER.indexOf(s.id) + 1 || 500));
     steps.sort((a, b) => rank(a) - rank(b));
-    const badge = document.getElementById('modeBadge');
+    const badge = document.getElementById('modeBadge'); if (qf && qf.appVersion) qf.appVersion().then(v => { window.QFApp.version = String(v || ''); paintChrome(); }, () => {});
     const paintChrome = () => {
-      badge.textContent = t(qf ? 'modeDesktop' : 'modeBrowser') + (qf && qf.isLegacy ? ' · ' + t('legacyLabel') : '');
+      badge.textContent = t(qf ? 'modeDesktop' : 'modeBrowser') + (window.QFApp.version ? ' ' + window.QFApp.version : '') + (qf && qf.isLegacy ? ' · ' + t('legacyLabel') : '');   // 4.6.3 which version is this? always to be seen
       badge.className = 'badge' + (qf ? '' : ' browser');
       QFIcon.set(document.getElementById('langBtn'), 'globe', t('lang'));
       QFIcon.set(document.getElementById('newBtn'), 'plus', t('newCustomer'));

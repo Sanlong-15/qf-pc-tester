@@ -2661,6 +2661,7 @@ const d = {
   erMany: "More than one disk changed at the same time. Take out only one disk.",
   erUsed: "{size} of files are on it",
   erAgain: "Start again",
+  erErr_inside: "Windows says that this disk is a part of the PC: it is never erased here.",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;

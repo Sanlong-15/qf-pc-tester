@@ -593,7 +593,7 @@ button.one-o:hover:not(:disabled){box-shadow:0 0 0 19px #ffffff3a,0 0 0 40px #ff
 
 /* 4.6.0 three buttons, "My files", "Delete forever" */
 .one-other{border:0;background:none;color:#fff;font:inherit;font-size:17px;text-decoration:underline;text-underline-offset:4px;min-height:44px;padding:6px 14px;cursor:pointer;border-radius:10px}.one-other:hover{color:#ffd130}.one-other:focus-visible{outline:3px solid #ffd130;outline-offset:2px}
-.one-three{margin-top:14px}.one-three .one-lnk{min-width:230px;min-height:60px;border-radius:30px;font-size:19px}.one-bar .one-lnk:last-child{font-size:16px;min-height:44px;padding:6px 18px}
+.one-ver{color:#dbe5ff;font-size:14px}.one-three{margin-top:14px}.one-three .one-lnk{min-width:230px;min-height:60px;border-radius:30px;font-size:19px}.one-bar .one-lnk:last-child{font-size:16px;min-height:44px;padding:6px 18px}
 .mf-top{margin:18px 0 8px}.mf-top h2{font-size:26px;line-height:1.25}.mf-chips{margin:10px 0}.mf-tools{margin:14px 0;min-height:48px}.mf-tools input[type=search]{min-width:260px}
 .mf-list{list-style:none;margin:0;padding:0;border-radius:var(--r);background:var(--surface-solid);box-shadow:var(--raise)}.mf-row{display:flex;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--line-strong)}.mf-row:first-child{border-top:0}.mf-row.on{background:var(--accent-soft)}.mf-row>input{width:22px;height:22px;flex:none;accent-color:var(--accent-2)}
 .mf-pic{width:60px;height:60px;flex:none;border-radius:10px;background:var(--bg);display:grid;place-items:center;overflow:hidden;color:var(--faint)}.mf-pic img{width:100%;height:100%;object-fit:cover}.mf-pic .ic,.mf-pic svg{width:26px;height:26px}

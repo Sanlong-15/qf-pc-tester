@@ -2642,6 +2642,7 @@ const d = {
   erMany: "មានថាសច្រើនជាងមួយបានផ្លាស់ប្ដូរក្នុងពេលតែមួយ។ សូមដកចេញតែថាសមួយ។",
   erUsed: "មានឯកសារ {size} លើវា",
   erAgain: "ចាប់ផ្ដើមម្ដងទៀត",
+  erErr_inside: "Windows ប្រាប់ថាថាសនេះជាផ្នែកមួយនៃកុំព្យូទ័រ៖ វាមិនត្រូវបានលុបនៅទីនេះឡើយ។",
   reportFooter: 'តេស្តដោយ QF PC Tester។ លទ្ធផលបង្ហាញពីស្ថានភាពនៅពេលតេស្ត។'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
