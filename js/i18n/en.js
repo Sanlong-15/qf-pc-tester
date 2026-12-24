@@ -2625,7 +2625,7 @@ const d = {
   erW_notFile: "It is not a normal file: it stays.",
   erW_ENOENT: "It is gone already.",
   erDisk: "A whole USB disk",
-  erDiskHelp: "USB stick, memory card or USB disk. Everything on it is written over with zeros. After that it is empty and can be used again. The disk of Windows and the stick with this app are never in this list.",
+  erDiskHelp: "USB stick, memory card or USB disk. Everything on it is written over with zeros. After that it is empty and can be used again. The app only takes a disk that you take out and put in again now. So a disk that is built into the PC is not offered.",
   erNoDisk: "No USB disk is connected. Connect one, then press \"Look again\".",
   erDiskGo: "Erase this disk",
   erHolds: "Careful: this disk holds files that the app saved for a customer: {list}",
@@ -2656,6 +2656,11 @@ const d = {
   autorunAllDone: "All automatic tests of this repair type are done already. To repeat one, open it and press its button again.",
   fixTickFirst: "Tick at least one line first.",
   autoErr_chkdsk: "The disk check of Windows did not start or did not end. That says nothing about the disk: try again after a restart.",
+  erTake: "Take out the disk you want to erase. It is not in the PC yet? Then put it in now.",
+  erPut: "{d} is out. Put it in again.",
+  erMany: "More than one disk changed at the same time. Take out only one disk.",
+  erUsed: "{size} of files are on it",
+  erAgain: "Start again",
   reportFooter: 'Tested with QF PC Tester. Results reflect the condition at the time of testing.'
 };
 if (typeof module === 'object' && module.exports) module.exports = d;
