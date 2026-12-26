@@ -105,5 +105,10 @@
   /** The words for one row. t = texts, name = how a part is written. */
   const rowText = (x, t, name) => (x.what === 'other' ? t('hwC_other', { was: name(x.was), now: name(x.now) }) : x.what === 'gone' ? t('hwC_gone', { was: name(x.was) }) : x.what === 'new' ? t('hwC_new', { now: name(x.now) }) : x.what === 'hid' ? (x.was ? t('hwC_hid', { was: name(x.was) }) : t('hwC_seen', { now: name(x.now) })) : x.what === 'usb' ? (x.was ? t('hwC_usbwas', { was: name(x.was) }) : t('hwC_usbnow', { now: name(x.now) })) : null);
 
-  return { clean, num, ramType, ramForm, ramMaker, diskBrand, screenMaker, gpuMaker, chipset, edid, hexBytes, realMac, wifi, upgrade, pcId, samePc, parts, compare, verdict, rowText, sections, saleText };
+  /** 4.10.0 What stands on the parts that are in this PC now: the best words to look for a new one. Nothing told = empty. */
+  function inside(hw, kind) {
+    const j = (...a) => [...new Set(a.filter(Boolean))].join(' '), L = { battery: () => (hw.battery && hw.battery.present ? [j(hw.battery.maker, hw.battery.name)] : []), lcd: () => (hw.screens || []).filter(s => s.internal === true).map(s => (s.panel ? j(s.maker || s.code, s.panel) : '')), ram: () => ((hw.ram || {}).sticks || []).map(s => (s.part ? j(s.maker, s.gb && s.gb + ' GB', s.type, s.part) : '')), storage: () => (hw.disks || []).filter(d => !d.usb).map(d => (d.model ? j(d.model, d.gb && d.gb + ' GB') : '')), wifi: () => (hw.net || []).filter(n => n.kind === 'wifi').map(n => n.name), motherboard: () => (hw.board ? [j(hw.board.maker, hw.board.model)] : []) }[kind];
+    return L ? L().filter(Boolean) : [];
+  }
+  return { inside, clean, num, ramType, ramForm, ramMaker, diskBrand, screenMaker, gpuMaker, chipset, edid, hexBytes, realMac, wifi, upgrade, pcId, samePc, parts, compare, verdict, rowText, sections, saleText };
 });
